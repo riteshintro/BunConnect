@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { NoWifi } from "@/components/no-wifi";
 import { api, errMsg, isPhone, type Nearby, type Peer } from "@/lib/api";
 import { scanCode } from "@/lib/scan";
 import { cn } from "@/lib/utils";
@@ -11,7 +12,7 @@ import { cn } from "@/lib/utils";
 type Props = { open: boolean; onOpenChange: (open: boolean) => void; mobile: boolean; peers: Peer[] };
 
 export function PairDialog({ open, onOpenChange, mobile, peers }: Props) {
-  const [mode, setMode] = useState<"near" | "show" | "enter">("near");
+  const [mode, setMode] = useState<"near" | "show" | "enter" | "net">("near");
   const [near, setNear] = useState<Nearby[] | null>(null);
   const [asking, setAsking] = useState<{ n: Nearby; code: string } | null>(null);
   const [code, setCode] = useState<{ uri: string; svg: string; code: string } | null>(null);
@@ -35,6 +36,11 @@ export function PairDialog({ open, onOpenChange, mobile, peers }: Props) {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Phone: stop being visible over Wi-Fi Direct once closed, unless a device connected over it.
+  useEffect(() => {
+    if (!open && mobile) void api.android({ op: "direct_idle" }).catch(() => {});
+  }, [open, mobile]);
 
   // Look for devices every few seconds while the Nearby tab is open.
   useEffect(() => {
@@ -161,8 +167,13 @@ export function PairDialog({ open, onOpenChange, mobile, peers }: Props) {
                   );
                 })
               )}
+              <Button variant="link" size="sm" className="self-center text-muted-foreground" onClick={() => setMode("net")}>
+                No shared Wi-Fi?
+              </Button>
             </div>
           )
+        ) : mode === "net" ? (
+          <NoWifi mobile={mobile} onNearby={() => setMode("near")} />
         ) : mode === "show" ? (
           <div className="flex flex-col items-center gap-3">
             <p className="text-center text-sm text-muted-foreground">

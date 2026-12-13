@@ -290,3 +290,39 @@ async fn pair_with_six_digits() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+/// A paired device that moved (another network, a new address) is found again by discovery.
+#[tokio::test(flavor = "multi_thread")]
+async fn finds_a_moved_device() {
+    let (a, _a_ev, a_dir) = node("moved-a").await;
+    let (b, _b_ev, b_dir) = node("moved-b").await;
+    let port = 40_000 + (std::process::id() % 20_000) as u16 + 7;
+    a.listen_discovery(port).await;
+    pair(&a, &b).await;
+
+    // b again, from a copy of its data that only knows a wrong address for a.
+    let b2_dir = b_dir.join("b2");
+    std::fs::create_dir_all(&b2_dir).unwrap();
+    for e in std::fs::read_dir(b_dir.join("data")).unwrap().flatten() {
+        std::fs::copy(e.path(), b2_dir.join(e.file_name())).unwrap();
+    }
+    let path = b2_dir.join("trusted.json");
+    let mut trusted: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    trusted[0]["addrs"] = json!(["127.0.0.1:9"]);
+    std::fs::write(&path, serde_json::to_vec(&trusted).unwrap()).unwrap();
+    let b2 = Node::new(&b2_dir, b_dir.join("Downloads"), "moved-b".into(), Arc::new(|_| {})).unwrap();
+    b2.start(0).await.unwrap();
+    b2.listen_discovery(port).await; // a holds the port: b2 only asks on it
+
+    let found = tokio::time::timeout(Duration::from_secs(25), async {
+        while !b2.peers().iter().any(|p| p.id == a.id() && p.online) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await;
+    assert!(found.is_ok(), "b2 should find a by discovery");
+    drop(b);
+    for d in [a_dir, b_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

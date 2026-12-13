@@ -28,8 +28,8 @@ TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(cat "$KEYS/updater-password.txt") \
 SETUP="target/release/bundle/nsis/Bun Connect_${VER}_x64-setup.exe"
 cp "$SETUP" "$OUT/Bun-Connect-Setup-x64.exe"
 
-# Android APK (64-bit ARM), aligned and signed with the release key.
-(cd apps/app && bunx tauri android build --apk --target aarch64)
+# Android APK (64- and 32-bit ARM), aligned and signed with the release key.
+(cd apps/app && bunx tauri android build --apk --target aarch64 --target armv7)
 (cd apps/app/src-tauri/gen/android && ./gradlew --stop >/dev/null 2>&1) || true
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
 SIGNER="$BT/apksigner"; [ -f "$SIGNER.bat" ] && SIGNER="$SIGNER.bat"
@@ -37,8 +37,8 @@ APK=apps/app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-u
 "$BT/zipalign" -p -f 4 "$APK" "$OUT/aligned.apk"
 PATH="$(cygpath -u "$JAVA_HOME" 2>/dev/null || echo "$JAVA_HOME")/bin:$PATH" "$SIGNER" sign \
   --ks "$KEYS/bunconnect-release.jks" --ks-pass file:"$KEYS/keystore-password.txt" --ks-key-alias bunconnect \
-  --out "$OUT/Bun-Connect-Android-arm64.apk" "$OUT/aligned.apk"
-rm -f "$OUT/aligned.apk" "$OUT/Bun-Connect-Android-arm64.apk.idsig"
+  --out "$OUT/Bun-Connect-Android.apk" "$OUT/aligned.apk"
+rm -f "$OUT/aligned.apk" "$OUT/Bun-Connect-Android.apk.idsig"
 
 # latest.json: what both apps read to find a new version.
 URL=https://github.com/$REPO/releases/download/v$VER
@@ -50,14 +50,14 @@ VER="$VER" URL="$URL" REPO="$REPO" SIG="$(cat "$SETUP.sig")" bun -e '
     notes: `https://github.com/${REPO}/releases/tag/v${VER}`,
     pub_date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
     platforms: { "windows-x86_64": win, "windows-x86_64-nsis": win },
-    android: { url: `${URL}/Bun-Connect-Android-arm64.apk` },
+    android: { url: `${URL}/Bun-Connect-Android.apk` },
   }, null, 2));
 ' > "$OUT/latest.json"
 
-(cd "$OUT" && sha256sum Bun-Connect-Setup-x64.exe Bun-Connect-Android-arm64.apk > SHA256SUMS.txt)
+(cd "$OUT" && sha256sum Bun-Connect-Setup-x64.exe Bun-Connect-Android.apk > SHA256SUMS.txt)
 { cat "$NOTES"; printf '\n## SHA-256\n\n```\n'; cat "$OUT/SHA256SUMS.txt"; printf '```\n'; } > "$OUT/notes.md"
 ls -la "$OUT"
 
 [ "${PUBLISH:-1}" = 1 ] || exit 0
 gh release create "v$VER" --repo "$REPO" --title "Bun Connect $VER" --notes-file "$OUT/notes.md" \
-  "$OUT/Bun-Connect-Setup-x64.exe" "$OUT/Bun-Connect-Android-arm64.apk" "$OUT/SHA256SUMS.txt" "$OUT/latest.json"
+  "$OUT/Bun-Connect-Setup-x64.exe" "$OUT/Bun-Connect-Android.apk" "$OUT/SHA256SUMS.txt" "$OUT/latest.json"

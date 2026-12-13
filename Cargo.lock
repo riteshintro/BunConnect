@@ -396,13 +396,14 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "bun-connect"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "arboard",
  "base64 0.23.1",
  "bun-connect-core",
  "clipboard-win",
  "enigo",
+ "if-addrs",
  "jni 0.21.1",
  "png",
  "qrcode",
@@ -423,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "bun-connect-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "if-addrs",
  "rcgen",

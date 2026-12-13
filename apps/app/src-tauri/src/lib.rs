@@ -6,6 +6,8 @@ mod clip;
 mod features;
 #[cfg(windows)]
 mod winmedia;
+#[cfg(windows)]
+mod wifi;
 
 use bun_connect_core::{items_from_paths, Event, Nearby, Node, PeerView, SendItem, Source, WebFile, DEFAULT_PORT, DISCOVERY_PORT};
 use features::Feat;
@@ -336,6 +338,29 @@ fn save_temp(app: AppHandle, name: String, data: String) -> R<String> {
     let path = dir.join(name);
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// PC, no shared Wi-Fi: `list` phones showing it nearby, `join` one's network, `leave` it, or
+/// (no `op`) which one this PC joined.
+#[tauri::command]
+async fn pc_direct(op: Option<String>, ssid: Option<String>) -> R<Value> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || {
+        match op.as_deref() {
+            Some("list") => return Ok(serde_json::json!(wifi::phones())),
+            Some("join") => wifi::join(ssid.as_deref().unwrap_or(""))?,
+            Some("leave") => wifi::leave()?,
+            _ => {}
+        }
+        Ok(serde_json::json!(wifi::joined()))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    {
+        let _ = (op, ssid);
+        Err("Only on Windows".into())
+    }
 }
 
 /// History: show a file. PC: File Explorer opens with it selected. Phone: it opens in its usual app.
@@ -873,6 +898,7 @@ pub fn run() {
             fetch_files,
             open_file,
             show_file,
+            pc_direct,
             item_names,
             save_temp,
             explorer_menu,
@@ -894,8 +920,16 @@ pub fn run() {
             autostart,
             keep_running
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Bun Connect");
+        .build(tauri::generate_context!())
+        .expect("error while running Bun Connect")
+        .run(|_, e| {
+            // Don't leave the PC on a phone's network (with no internet) after quitting.
+            #[cfg(windows)]
+            if let tauri::RunEvent::Exit = e {
+                let _ = wifi::leave();
+            }
+            let _ = e;
+        });
 }
 
 #[cfg(test)]

@@ -11,7 +11,7 @@ print, and more. No internet, no account, no cloud. Free and open source (MIT).
 | Device | Download | Needs |
 |---|---|---|
 | Windows PC | [Bun-Connect-Setup-x64.exe](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe) | Windows 10 or 11, 64-bit |
-| Android phone | [Bun-Connect-Android-arm64.apk](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android-arm64.apk) | Android 11 or newer, 64-bit ARM (almost every phone since 2017) |
+| Android phone | [Bun-Connect-Android.apk](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android.apk) | Android 11 or newer (ARM phones and tablets, 64- or 32-bit) |
 
 All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect/releases).
 
@@ -39,7 +39,15 @@ Roadmap and design notes: [PLAN.md](PLAN.md).
 - **Encrypted link**: TLS 1.3 with a self-signed certificate per device. The dialing side pins the
   fingerprint from the QR code, so nothing on the network can pretend to be the other device.
   Unpaired devices get nothing.
-- **Reconnect**: paired devices find each other again on their own (every 10 s, last known addresses).
+- **No shared Wi-Fi** (say, two phones on mobile data): on both devices tap **Pair** → **No shared
+  Wi-Fi?**. Each phone there becomes visible over Wi-Fi Direct (no internet or data needed) and lists
+  the others; a PC lists them from its Wi-Fi scan. Tap one to connect (nothing to type), then pair
+  under **Nearby** as usual. A PC is off its own Wi-Fi until it leaves. Android can't run Wi-Fi
+  Direct while that phone's hotspot is on (devices already on the hotspot just pair under Nearby). The Wi-Fi Direct password
+  comes from the network's name, so anyone with Bun Connect nearby could join it while it's shown;
+  pairing (Allow + matching code) and the encrypted link still protect the devices.
+- **Reconnect**: paired devices find each other again on their own (every 10 s, last known addresses,
+  then a Nearby search, so they also meet again on a new network).
 - **File transfer**: files and whole folders, both ways, with an accept prompt (or "always accept
   from this device"), progress and speed, cancel, and **resume**. An interrupted file keeps a hidden
   `.name.SIZE.bcpart`, and sending it again continues from there. Name clashes become `name (1).ext`.
@@ -172,7 +180,8 @@ Tested on a Realme phone (Android 14) over its own hotspot: pairing by code, 200
 ## Notes
 
 - Windows asks once to allow Bun Connect through the firewall. Allow it on **private** networks.
-- Public Wi-Fi often blocks devices from talking to each other. Use a phone hotspot instead.
+- Public Wi-Fi often blocks devices from talking to each other. Use a phone hotspot, or Pair → **No
+  shared Wi-Fi?**, instead.
 - PC notifications appear for the installed app; a bare `bun-connect.exe` has no Windows app ID,
   so its notifications show only inside the app.
 - The remote can't type into windows running as administrator unless Bun Connect does too (Windows

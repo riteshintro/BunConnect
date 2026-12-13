@@ -117,6 +117,8 @@ export const api = {
   webStart: (paths: string[]) => invoke<{ urls: string[]; svg: string }>("web_start", { paths }),
   webStop: () => invoke<void>("web_stop"),
   nearby: () => invoke<Nearby[]>("nearby"),
+  /** PC, no shared Wi-Fi: phones showing it nearby (network names), or join / leave one; else the joined one. */
+  pcDirect: <T = string | null>(op?: "list" | "join" | "leave", ssid?: string) => invoke<T>("pc_direct", { op, ssid }),
   pairNearby: (device: Nearby) => invoke<Peer>("pair_nearby", { device }),
   confirmCode: (id: string) => invoke<string>("confirm_code", { id }),
   answerPair: (id: string, accept: boolean) => invoke<void>("answer_pair", { id, accept }),

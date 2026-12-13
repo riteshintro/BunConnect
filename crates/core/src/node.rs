@@ -115,6 +115,8 @@ pub(crate) struct Inner {
     dir: PathBuf,
     acceptor: TlsAcceptor,
     port: AtomicU16,
+    /// Port discovery answers on (0 until `listen_discovery`): also used to find moved devices.
+    pub(crate) disc_port: AtomicU16,
     next_conn: AtomicU64,
     state: Mutex<State>,
     emit: Emit,
@@ -158,6 +160,7 @@ impl Node {
             dir: data_dir.to_path_buf(),
             acceptor,
             port: AtomicU16::new(0),
+            disc_port: AtomicU16::new(0),
             next_conn: AtomicU64::new(1),
             state: Mutex::new(State {
                 trusted: read_json(&data_dir.join("trusted.json")).unwrap_or_default(),
@@ -232,6 +235,7 @@ impl Node {
         tokio::spawn(async move {
             loop {
                 n.reconnect_all();
+                n.find_moved().await;
                 tokio::time::sleep(RECONNECT_EVERY).await;
             }
         });
@@ -650,6 +654,28 @@ impl Node {
         };
         if removed {
             self.emit_peers();
+        }
+    }
+
+    /// Paired devices that aren't connected may be at a new address (another network, such as a
+    /// phone's private one): ask who's on the network and dial them where they answer.
+    async fn find_moved(&self) {
+        let port = self.0.disc_port.load(Relaxed);
+        let offline = {
+            let st = self.lock();
+            st.trusted.iter().any(|p| !st.conns.contains_key(&p.id))
+        };
+        if port == 0 || !offline {
+            return;
+        }
+        let Ok(found) = self.nearby(port, Duration::from_millis(700)).await else { return };
+        for f in found {
+            if f.paired && !self.lock().conns.contains_key(&f.id) {
+                let n = self.clone();
+                tokio::spawn(async move {
+                    let _ = n.dial(&f.addr, &f.id, None).await;
+                });
+            }
         }
     }
 

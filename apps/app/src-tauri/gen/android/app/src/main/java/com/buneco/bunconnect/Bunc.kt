@@ -25,6 +25,11 @@ import android.media.AudioTrack
 import android.media.MediaPlayer
 import android.media.RingtoneManager
 import android.net.wifi.WifiManager
+import android.net.wifi.p2p.WifiP2pConfig
+import android.net.wifi.p2p.WifiP2pGroup
+import android.net.wifi.p2p.WifiP2pManager
+import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceInfo
+import android.net.wifi.p2p.nsd.WifiP2pDnsSdServiceRequest
 import android.media.MediaMetadata
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
@@ -144,6 +149,11 @@ object Bunc {
         "media_get" -> mediaNow()
         "media" -> media(o.getString("action"))
         "update" -> update(o.getString("step"))
+        "direct_start" -> directStart(o.getString("name"))
+        "direct_poll" -> directPoll()
+        "direct_join" -> directJoin(o.getString("ssid"))
+        "direct_stop" -> { directStop(); directPoll() }
+        "direct_idle" -> { directIdle(); null }
         "photos" -> photos(o)
         "thumb" -> thumb(o.getString("uri"))
         "notif_reply" -> BuncNotifs.reply(o.getString("key"), o.getString("text"))
@@ -452,6 +462,173 @@ object Bunc {
         return null
     }
 
+    // ------------------------------------------------------------ Wi-Fi Direct (no shared Wi-Fi)
+    // A phone in Pair → No shared Wi-Fi hosts a Wi-Fi Direct network and announces it; nearby
+    // phones list it and join with a tap, a PC sees it in its Wi-Fi scan. The password comes from
+    // the network's name (Rust: bun_connect_core::direct_pass), so nobody types anything.
+
+    private var p2pMan: WifiP2pManager? = null
+    private var p2pCh: WifiP2pManager.Channel? = null
+    private var listening = false
+    /** The No shared Wi-Fi screen is open (stay visible even with nobody connected). */
+    @Volatile private var shown = false
+    @Volatile private var watching = false
+    /** Networks other phones announced: name -> last seen. */
+    private val nearNets = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun p2p(): Pair<WifiP2pManager, WifiP2pManager.Channel> {
+        val m = p2pMan ?: app.getSystemService(WifiP2pManager::class.java)?.also { p2pMan = it }
+            ?: throw Exception("This phone doesn't support Wi-Fi Direct.")
+        val c = p2pCh ?: m.initialize(app, Looper.getMainLooper()) { p2pCh = null }.also { p2pCh = it }
+        return m to c
+    }
+
+    /** Run a Wi-Fi Direct call and wait for its answer. */
+    private fun p2pDo(f: (WifiP2pManager, WifiP2pManager.Channel, WifiP2pManager.ActionListener) -> Unit) {
+        val (m, c) = p2p()
+        val done = java.util.concurrent.CountDownLatch(1)
+        var err: Int? = null
+        f(m, c, object : WifiP2pManager.ActionListener {
+            override fun onSuccess() = done.countDown()
+            override fun onFailure(r: Int) { err = r; done.countDown() }
+        })
+        done.await(15, java.util.concurrent.TimeUnit.SECONDS)
+        err?.let { throw Exception(if (it == WifiP2pManager.P2P_UNSUPPORTED) "This phone doesn't support Wi-Fi Direct." else "Wi-Fi Direct is busy. If this phone's hotspot is on, turn it off (they can't run together), then try again.") }
+    }
+
+    private fun group(): WifiP2pGroup? {
+        val (m, c) = p2p()
+        val done = java.util.concurrent.CountDownLatch(1)
+        var g: WifiP2pGroup? = null
+        m.requestGroupInfo(c) { g = it; done.countDown() }
+        done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        return g?.takeIf { it.networkName?.startsWith(DIRECT) == true }
+    }
+
+    private fun directPass(ssid: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest("bunc-direct\n$ssid".toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+
+    private fun directReady() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            needPerms(arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES), "Allow Nearby devices so Bun Connect can find devices without Wi-Fi")
+        } else {
+            needPerms(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION),
+                "Allow location so Bun Connect can find devices without Wi-Fi. Android asks for it; Bun Connect doesn't use your location.")
+            if (!app.getSystemService(android.location.LocationManager::class.java).isLocationEnabled) {
+                open(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                throw Exception("Turn on Location, then try again. Android needs it for this; Bun Connect doesn't use your location.")
+            }
+        }
+        if (!app.getSystemService(WifiManager::class.java).isWifiEnabled) {
+            open(Intent(Settings.Panel.ACTION_WIFI))
+            throw Exception("Turn on Wi-Fi (no network needed), then try again.")
+        }
+    }
+
+    /** Be visible to nearby devices: host a network (unless already on one) and announce it. */
+    private fun directStart(name: String): JSONObject {
+        shown = true
+        directReady()
+        var g = group()
+        if (g == null) {
+            val clean = name.filter { (it.isLetterOrDigit() && it.code < 128) || it == ' ' || it == '-' }.trim().take(16)
+            val ssid = DIRECT + clean.ifEmpty { "Phone" } + " %04x".format(java.util.Random().nextInt(0x10000))
+            val cfg = WifiP2pConfig.Builder().setNetworkName(ssid).setPassphrase(directPass(ssid)).build()
+            p2pDo { m, c, l -> m.createGroup(c, cfg, l) }
+            g = group()
+        }
+        val (m, c) = p2p()
+        if (!listening) {
+            m.setDnsSdResponseListeners(c, { _, _, _ -> }) { _, txt, _ ->
+                txt["s"]?.takeIf { it.startsWith(DIRECT) }?.let { nearNets[it] = System.currentTimeMillis() }
+            }
+            listening = true
+        }
+        runCatching { p2pDo { m2, c2, l -> m2.clearLocalServices(c2, l) } }
+        if (g?.isGroupOwner == true) {
+            val info = WifiP2pDnsSdServiceInfo.newInstance("Bun Connect", "_bunc._tcp", mapOf("s" to g.networkName))
+            p2pDo { m2, c2, l -> m2.addLocalService(c2, info, l) }
+        }
+        return directPoll()
+    }
+
+    /** Look again, and say what this phone hosts or joined and which networks are around. */
+    private fun directPoll(): JSONObject {
+        val o = JSONObject()
+        if (p2pCh == null) return o.put("near", JSONArray())
+        runCatching {
+            p2pDo { m, c, l -> m.clearServiceRequests(c, l) }
+            p2pDo { m, c, l -> m.addServiceRequest(c, WifiP2pDnsSdServiceRequest.newInstance("_bunc._tcp"), l) }
+            p2pDo { m, c, l -> m.discoverServices(c, l) }
+        }
+        val g = runCatching { group() }.getOrNull()
+        if (g != null) {
+            if (g.isGroupOwner) o.put("hosting", g.networkName).put("clients", g.clientList.size)
+            else o.put("joined", g.networkName)
+        }
+        val now = System.currentTimeMillis()
+        nearNets.entries.removeIf { now - it.value > 60_000 }
+        return o.put("near", JSONArray(nearNets.keys.filter { it != g?.networkName }.sorted()))
+    }
+
+    /** Join another phone's network (it must be showing No shared Wi-Fi). */
+    private fun directJoin(ssid: String): JSONObject {
+        directReady()
+        if (group() != null) p2pDo { m, c, l -> m.removeGroup(c, l) }
+        runCatching { p2pDo { m, c, l -> m.clearLocalServices(c, l) } }
+        val cfg = WifiP2pConfig.Builder().setNetworkName(ssid).setPassphrase(directPass(ssid)).build()
+        p2pDo { m, c, l -> m.connect(c, cfg, l) }
+        val end = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < end) {
+            Thread.sleep(700)
+            val g = group()
+            if (g != null && !g.isGroupOwner && g.networkName == ssid) return directPoll()
+        }
+        runCatching { p2pDo { m, c, l -> m.cancelConnect(c, l) } }
+        throw Exception("Couldn't connect. Check the other phone still shows No shared Wi-Fi, then try again.")
+    }
+
+    /** Stop hosting or leave, and stop announcing and looking. */
+    private fun directStop() {
+        if (p2pCh == null) return
+        if (group() != null) runCatching { p2pDo { m, c, l -> m.removeGroup(c, l) } }
+        runCatching { p2pDo { m, c, l -> m.clearLocalServices(c, l) } }
+        runCatching { p2pDo { m, c, l -> m.clearServiceRequests(c, l) } }
+        runCatching { p2pDo { m, c, l -> m.stopPeerDiscovery(c, l) } }
+        nearNets.clear()
+    }
+
+    /** The screen closed: stop now, or once the last device connected over the network leaves. */
+    private fun directIdle() {
+        shown = false
+        if (p2pCh == null) return
+        val g = group()
+        if (g == null || (g.isGroupOwner && g.clientList.isEmpty())) return directStop()
+        if (!g.isGroupOwner || watching) return
+        watching = true
+        Thread {
+            try {
+                while (true) {
+                    Thread.sleep(20_000)
+                    if (shown) continue
+                    val h = runCatching { group() }.getOrNull() ?: break
+                    if (h.isGroupOwner && h.clientList.isEmpty()) { directStop(); break }
+                }
+            } finally { watching = false }
+        }.start()
+    }
+
+    /** Ask for runtime permissions and wait for the answer. */
+    private fun needPerms(perms: Array<String>, why: String) {
+        if (perms.all { app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) return
+        val a = activity?.get() as? WryActivity ?: throw Exception("Open Bun Connect on the phone first")
+        val done = java.util.concurrent.CountDownLatch(1)
+        var ok = false
+        a.runOnUiThread { a.requestPermissions(perms) { granted -> ok = granted == true; done.countDown() } }
+        done.await(2, java.util.concurrent.TimeUnit.MINUTES)
+        if (!ok) throw Exception(why)
+    }
+
     // ------------------------------------------------------------ updates
 
     /** Updates from GitHub Releases: the latest.json the PC reads too. "check" returns {version, notes}
@@ -642,4 +819,5 @@ class BuncBoot : android.content.BroadcastReceiver() {
     }
 }
 
+private const val DIRECT = "DIRECT-bc-" // Rust: bun_connect_core::DIRECT_PREFIX
 private const val UPDATES = "https://github.com/riteshintro/BunConnect/releases/latest/download/latest.json"

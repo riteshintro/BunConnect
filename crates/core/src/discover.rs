@@ -19,6 +19,19 @@ const QUERY: &[u8] = b"BUNC?1";
 /// How long the other device's user has to tap Allow.
 pub(crate) const ASK_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// With no shared Wi-Fi, a phone hosts a Wi-Fi Direct network named `DIRECT-bc-<name> <tag>`.
+pub const DIRECT_PREFIX: &str = "DIRECT-bc-";
+
+/// That network's password, from its name, so other devices join with nothing to type
+/// (the phone app, Bunc.kt `directPass`, makes the same one).
+// ponytail: anyone with Bun Connect nearby can join the network while the phone shows it; the
+// devices on it are still guarded by pairing (Allow + matching code) and TLS. Swap the secret
+// over Bluetooth LE if the network itself must be private.
+pub fn direct_pass(ssid: &str) -> String {
+    let d = ring::digest::digest(&ring::digest::SHA256, format!("bunc-direct\n{ssid}").as_bytes());
+    d.as_ref()[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Nearby {
     pub id: String,
@@ -76,6 +89,7 @@ impl Node {
     /// Answer discovery queries on `port` (normally `DISCOVERY_PORT`). While the port is taken,
     /// e.g. by another copy of the app, it tries again every 10 s.
     pub async fn listen_discovery(&self, port: u16) {
+        self.0.disc_port.store(port, std::sync::atomic::Ordering::Relaxed);
         let n = self.clone();
         tokio::spawn(async move {
             let sock = loop {
@@ -184,5 +198,14 @@ impl Node {
         } else {
             Err("Pairing was declined on the other device.".into())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn direct_pass_is_stable() {
+        // Bunc.kt directPass must make the same one (seen working when the PC joins a phone).
+        assert_eq!(super::direct_pass("DIRECT-bc-Phone 1a2b"), "6f5501f1836b78b1");
     }
 }
