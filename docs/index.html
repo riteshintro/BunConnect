@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bun Connect: your phone and PC, connected over Wi-Fi</title>
+<meta name="description" content="Free, open source and offline. Send files, use your phone as a remote, see and use the PC screen on the phone, sync the clipboard and more. No internet, no account, no cloud.">
+<meta property="og:title" content="Bun Connect">
+<meta property="og:description" content="Your phone and PC, connected over Wi-Fi. Free, open source, offline.">
+<meta property="og:image" content="https://riteshintro.github.io/BunConnect/icon.png">
+<meta property="og:url" content="https://riteshintro.github.io/BunConnect/">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="icon.png">
+<style>
+  :root {
+    --bg: #0a0a0a; --card: #141414; --card2: #1c1c1c; --line: #2a2a2a;
+    --text: #fafafa; --muted: #a1a1a1; --green: #22c55e;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  a { color: inherit; }
+  a:focus-visible, .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  .wrap { max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  nav { display: flex; align-items: center; gap: 24px; padding: 20px 0; }
+  nav .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; font-size: 18px; }
+  nav .brand img { width: 32px; height: 32px; }
+  nav .links { margin-left: auto; display: flex; gap: 20px; font-size: 15px; }
+  nav .links a { color: var(--muted); text-decoration: none; }
+  nav .links a:hover { color: var(--text); }
+
+  .hero { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 56px; align-items: center; padding-top: 56px; padding-bottom: 72px; }
+  h1 { font-size: clamp(36px, 5.4vw, 60px); line-height: 1.05; letter-spacing: -0.03em; margin: 0 0 20px; }
+  .lead { font-size: 19px; color: var(--muted); margin: 0 0 32px; max-width: 34em; }
+  .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
+  .tag { border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+  .tag .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; padding: 13px 20px; border-radius: 12px;
+    font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--card2);
+  }
+  .btn.primary { background: var(--text); color: #0a0a0a; border-color: var(--text); }
+  .btn:hover { filter: brightness(1.12); }
+  .btn small { display: block; font-weight: 400; font-size: 12px; opacity: 0.7; line-height: 1.2; }
+  .fine { margin-top: 14px; font-size: 13px; color: var(--muted); }
+
+  /* The phone: the app's own "Use the PC" screen, drawn in HTML. */
+  .phone {
+    width: 300px; margin: 0 auto; border-radius: 40px; padding: 12px; background: #1f1f1f;
+    box-shadow: 0 0 0 1px #333, 0 30px 80px rgba(0,0,0,0.6);
+  }
+  .screen { border-radius: 30px; background: var(--bg); padding: 22px 14px 18px; }
+  .dev { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .dev .pc { width: 44px; height: 44px; border-radius: 12px; background: var(--card2); display: grid; place-items: center; }
+  .dev b { display: block; font-size: 16px; }
+  .dev span { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dev span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+  .label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 8px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 9px 8px; min-height: 80px; }
+  .tile .ic { width: 26px; height: 26px; border-radius: 8px; background: var(--card2); display: grid; place-items: center; margin-bottom: 6px; }
+  .tile .ic svg { width: 14px; height: 14px; }
+  .tile b { display: block; font-size: 11.5px; line-height: 1.2; }
+  .tile span { display: block; font-size: 9.5px; color: var(--muted); line-height: 1.25; margin-top: 2px; }
+
+  section { padding: 64px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: clamp(26px, 3.4vw, 36px); letter-spacing: -0.02em; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 36px; max-width: 40em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .card .ic { width: 40px; height: 40px; border-radius: 11px; background: var(--card2); display: grid; place-items: center; margin-bottom: 14px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; counter-reset: s; }
+  .steps .card h3::before { counter-increment: s; content: counter(s); display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--text); color: #0a0a0a; font-size: 14px; margin-right: 10px; }
+  .steps ul { margin: 8px 0 0; padding-left: 18px; color: var(--muted); font-size: 15px; }
+  .steps li { margin: 4px 0; }
+  code { background: var(--card2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; font-size: 0.9em; }
+
+  .open { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: center; }
+  footer { border-top: 1px solid var(--line); padding: 28px 0 48px; color: var(--muted); font-size: 14px; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+  footer a { color: var(--muted); }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; padding-top: 24px; }
+    .grid, .steps { grid-template-columns: 1fr 1fr; }
+    .open { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 600px) {
+    nav .links a:not(.gh) { display: none; }
+    .grid, .steps { grid-template-columns: 1fr; }
+    .phone { width: 100%; max-width: 320px; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="files" viewBox="0 0 24 24"><path d="M20 7h-3a2 2 0 0 1-2-2V2"/><path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z"/><path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
+  <symbol id="pointer" viewBox="0 0 24 24"><path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z"/><path d="m13 13 6 6"/></symbol>
+  <symbol id="sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></symbol>
+  <symbol id="scan" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
+  <symbol id="clip" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M16 4h2a2 2 0 0 1 2 2v4"/><path d="M21 14H11"/><path d="m15 10-4 4 4 4"/></symbol>
+  <symbol id="printer" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5c0-1.1.9-2 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="doc" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></symbol>
+  <symbol id="screen" viewBox="0 0 24 24"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8"/><path d="M10 19v-4"/><path d="M7 19h5"/><rect width="6" height="10" x="16" y="12" rx="2"/></symbol>
+  <symbol id="monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+  <symbol id="power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+  <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+  <symbol id="image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
+  <symbol id="shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="cloudoff" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M5.78 5.78A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.31-.19"/><path d="M21.53 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7 7 0 0 0 10 5.07"/></symbol>
+  <symbol id="hand" viewBox="0 0 24 24"><path d="M18 11V6a2 2 0 0 0-4 0v5"/><path d="M14 10V4a2 2 0 0 0-4 0v6"/><path d="M10 10.5V6a2 2 0 0 0-4 0v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol>
+</svg>
+
+<header class="wrap">
+  <nav aria-label="Main">
+    <a class="brand" href="./"><img src="icon.png" alt="" width="32" height="32">Bun Connect</a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#privacy">Privacy</a>
+      <a class="gh" href="https://github.com/riteshintro/BunConnect">GitHub</a>
+    </div>
+  </nav>
+</header>
+
+<main>
+  <div class="wrap hero">
+    <div>
+      <div class="tags">
+        <span class="tag"><span class="dot"></span>Free and open source</span>
+        <span class="tag">No internet, no account</span>
+        <span class="tag">Windows + Android</span>
+      </div>
+      <h1>Your phone and PC, connected over Wi&#8209;Fi.</h1>
+      <p class="lead">Send files both ways, use the phone as a remote, see and use the PC screen on the phone, share the clipboard, print, scan, chat and more. Everything stays on your own network.</p>
+      <div class="cta" id="download">
+        <a class="btn primary" href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe">
+          <svg class="i" aria-hidden="true"><use href="#monitor"/></svg>
+          <span>Download for Windows<small>Windows 10 / 11, 64-bit</small></span>
+        </a>
+        <a class="btn" href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android-arm64.apk">
+          <svg class="i" aria-hidden="true"><use href="#phone"/></svg>
+          <span>Download for Android<small>Android 11+, 64-bit</small></span>
+        </a>
+      </div>
+      <p class="fine">Install both: one on your PC, one on your phone. <a href="https://github.com/riteshintro/BunConnect/releases">All versions and checksums</a>.</p>
+    </div>
+
+    <div class="phone" role="img" aria-label="The phone app's Use the PC screen: tiles for Files, Chat, Remote, PC sound, Scan, Cam and mic, Media, Clipboard, Print, PC files, Doc scan and PC screen">
+      <div class="screen" aria-hidden="true">
+        <div class="dev">
+          <div class="pc"><svg class="i"><use href="#monitor"/></svg></div>
+          <div><b>My PC</b><span>Connected · Windows PC</span></div>
+        </div>
+        <p class="label">USE THE PC</p>
+        <div class="tiles">
+          <div class="tile"><div class="ic"><svg class="i"><use href="#files"/></svg></div><b>Files</b><span>Send and history</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#chat"/></svg></div><b>Chat</b><span>Messages</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#pointer"/></svg></div><b>Remote</b><span>Mouse, keys, slides</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#sound"/></svg></div><b>PC sound</b><span>Play it here</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#scan"/></svg></div><b>Scan</b><span>Type codes on PC</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#camera"/></svg></div><b>Cam &amp; mic</b><span>Use them on the PC</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#music"/></svg></div><b>Media</b><span>Play, skip, volume</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#clip"/></svg></div><b>Clipboard</b><span>Copy text to PC</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#printer"/></svg></div><b>Print</b><span>On its printers</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#folder"/></svg></div><b>PC files</b><span>Browse and download</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#doc"/></svg></div><b>Doc scan</b><span>Pages to PDF on PC</span></div>
+          <div class="tile"><div class="ic"><svg class="i"><use href="#screen"/></svg></div><b>PC screen</b><span>See and use it</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>One app for everything between your phone and PC</h2>
+      <p class="sub">Pair once with a 6-digit code. After that the devices find each other on their own whenever they're on the same Wi-Fi or hotspot.</p>
+      <div class="grid">
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#files"/></svg></div><h3>Files and folders</h3><p>Both ways, any size, with progress, cancel and resume. Drag onto a device, or right-click in File Explorer and choose "Send with Bun Connect".</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#screen"/></svg></div><h3>PC screen on the phone</h3><p>The PC screen live on the phone as 30 fps video. Tap to click, drag, right-click, pinch to zoom, scroll and type: use any PC app from the couch.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#pointer"/></svg></div><h3>Remote</h3><p>Touchpad, air mouse, keyboard, media keys, presentation clicker, and a Deck of your own buttons with ready-made pages for meetings and browsers.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#clip"/></svg></div><h3>Shared clipboard</h3><p>Copy on one device, paste on the other: text and pictures. Copies from password managers are skipped.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#bell"/></svg></div><h3>Phone notifications on the PC</h3><p>See them on the PC, reply from there, and get one-time codes on the PC clipboard (cleared after 2 minutes).</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#image"/></svg></div><h3>Photos</h3><p>Browse the phone's albums from the PC and save what you pick, or back up new photos to the PC automatically.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#doc"/></svg></div><h3>Doc scan and print</h3><p>Photograph pages and get one clean PDF on the PC. Print from any phone app on the PC's printers.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#camera"/></svg></div><h3>Phone as mic and camera</h3><p>Use the phone's microphone and camera on the PC, and play the PC's sound on the phone.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#power"/></svg></div><h3>Power and more</h3><p>Lock, sleep or wake the PC, ring a lost phone even on silent, lock the PC when the phone leaves, chat between devices, and share files with phones that don't have the app.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap">
+      <h2>Install in two minutes</h2>
+      <p class="sub">Both devices need to be on the same Wi-Fi, or the PC on the phone's hotspot. Some public Wi-Fi blocks devices from talking to each other: use a hotspot there.</p>
+      <div class="steps">
+        <div class="card"><h3>On the PC</h3>
+          <ul>
+            <li>Download and run <a href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe">the installer</a>.</li>
+            <li>It isn't code-signed yet, so Windows may say "Windows protected your PC": choose <b>More info → Run anyway</b>.</li>
+            <li>Allow Bun Connect on <b>private</b> networks when the firewall asks.</li>
+          </ul>
+        </div>
+        <div class="card"><h3>On the phone</h3>
+          <ul>
+            <li>Download <a href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android-arm64.apk">the APK</a> on the phone and open it.</li>
+            <li>Let your browser or file manager install apps when Android asks.</li>
+            <li>For notifications on the PC, Android 13+ needs App info → ⋮ → <b>Allow restricted settings</b> first.</li>
+          </ul>
+        </div>
+        <div class="card"><h3>Pair</h3>
+          <ul>
+            <li>Open Bun Connect on both.</li>
+            <li>On the phone tap <b>Pair</b> and pick the PC under <b>Nearby</b>.</li>
+            <li>Check both screens show the same 6-digit code, then tap <b>Allow</b> on the PC.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="privacy">
+    <div class="wrap">
+      <h2>Private by design</h2>
+      <p class="sub">Bun Connect has no servers. There is nothing to sign up for and nothing to sell.</p>
+      <div class="grid">
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#cloudoff"/></svg></div><h3>Never leaves your network</h3><p>Devices talk to each other directly over your Wi-Fi. No internet connection is used or needed.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#shield"/></svg></div><h3>Encrypted</h3><p>Every connection uses TLS 1.3 with a key made on each device. Paired devices check each other's key, so nothing on the network can pretend to be your PC or phone.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#hand"/></svg></div><h3>You decide what's allowed</h3><p>Beyond files and chat, each device asks first: control, clipboard, photos, notifications and printing are turned on per device, and can be turned off any time.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap open">
+      <div>
+        <h2>Open source, MIT licensed</h2>
+        <p class="sub" style="margin-bottom:0">Built with Tauri 2, Rust and React: one codebase for Windows and Android, a small installer and low memory use. Read the code, report a problem, or send an improvement.</p>
+      </div>
+      <a class="btn primary" href="https://github.com/riteshintro/BunConnect">
+        <svg class="i" aria-hidden="true"><use href="#code"/></svg>
+        <span>Source on GitHub</span>
+      </a>
+    </div>
+  </section>
+</main>
+
+<footer class="wrap">
+  <span>Bun Connect · MIT License</span>
+  <a href="https://github.com/riteshintro/BunConnect/releases">Releases</a>
+  <a href="https://github.com/riteshintro/BunConnect/issues">Report a problem</a>
+  <a href="https://github.com/riteshintro/BunConnect#readme">Build from source</a>
+</footer>
+</body>
+</html>

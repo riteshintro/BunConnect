@@ -1,0 +1,13 @@
+{
+  "name": "bun-connect-monorepo",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev": "bun run --cwd apps/app tauri dev",
+    "build": "bun run --cwd apps/app tauri build",
+    "android:init": "bun run --cwd apps/app tauri android init",
+    "android:dev": "bun run --cwd apps/app tauri android dev",
+    "android:build": "bun run --cwd apps/app tauri android build --apk --split-per-abi",
+    "check": "cargo test --workspace && bun run --cwd apps/app typecheck"
+  }
+}

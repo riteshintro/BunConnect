@@ -1,0 +1,158 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Info = { id: string; name: string; platform: string; port: number; download_dir: string };
+/** What a paired device may do here beyond files and chat: control (input, links, clipboard, media,
+ * sound, mic, camera), photos, notifs, print. */
+export type Perm = "control" | "photos" | "notifs" | "print" | "clipboard" | "files";
+export type Peer = {
+  id: string;
+  name: string;
+  platform: string;
+  online: boolean;
+  auto_accept: boolean;
+  allow: Perm[];
+};
+export type TState = "offered" | "waiting" | "active" | "done" | "failed" | "declined" | "cancelled";
+export type Transfer = {
+  job: number;
+  peer: string;
+  peer_name: string;
+  incoming: boolean;
+  label: string;
+  count: number;
+  total: number;
+  done: number;
+  state: TState;
+  error: string | null;
+  dir: string | null;
+  /** bytes/s, computed in the UI */
+  speed?: number;
+};
+export type Notif = {
+  peer: string;
+  key: string;
+  pkg: string;
+  app: string;
+  title: string;
+  text: string;
+  reply: boolean;
+  when: number;
+  /** One-time code found in it (already copied to the clipboard). */
+  code: string | null;
+};
+export type Media = { title: string; artist: string; app: string; playing: boolean } | null;
+export type Share = { uris: string[]; text: string };
+/** A phone's battery, storage and Wi-Fi, as its PC sees them. `wifi`: 0-4 bars, -1 when not on Wi-Fi. */
+export type PhoneStatus = { battery: number; charging: boolean; storage_free: number; storage_total: number; wifi: number };
+/** How the PC treats one app's mirrored notifications ("show" when not listed). */
+export type NotifMode = "silent" | "hide";
+export type Nearby = { id: string; name: string; platform: string; addr: string; paired: boolean };
+/** `files`: names of files sent along (they travel as a normal transfer); `path`: a local copy to preview. */
+export type ChatMsg = { me: boolean; text: string; at: number; files?: string[]; path?: string };
+export type Stream = "listen" | "mic";
+export type BuncEvent =
+  | { type: "peers"; peers: Peer[] }
+  | ({ type: "transfer" } & Transfer)
+  | { type: "ask"; peer: string; what: Perm }
+  | ({ type: "notif" } & Notif)
+  | { type: "share" }
+  | { type: "send_pick" }
+  | { type: "pair_ask"; id: string; name: string; platform: string; code: string }
+  | { type: "chat"; peer: string; text: string; files?: string[] }
+  | { type: "stream"; what: Stream; peer: string; on: boolean; err?: string | null }
+  | { type: "cam"; peer: string; d: string | null }
+  | { type: "phone_status"; peer: string; status: PhoneStatus };
+
+export const api = {
+  info: () => invoke<Info>("info"),
+  pairCode: () => invoke<{ uri: string; svg: string; code: string }>("pair_code"),
+  /** Pair from a scanned QR (bunc://pair?...). */
+  pairWith: (code: string) => invoke<Peer>("pair_with", { code }),
+  /** Pair by typing the 6-digit code another device shows. */
+  pairWithCode: (code: string) => invoke<Peer>("pair_with_code", { code }),
+  peers: () => invoke<Peer[]>("peers"),
+  forget: (id: string) => invoke<void>("forget", { id }),
+  setAutoAccept: (id: string, on: boolean) => invoke<void>("set_auto_accept", { id, on }),
+  send: (peer: string, paths: string[]) => invoke<number>("send", { peer, paths }),
+  respond: (peer: string, job: number, accept: boolean) => invoke<void>("respond", { peer, job, accept }),
+  cancel: (peer: string, job: number) => invoke<void>("cancel", { peer, job }),
+  setDownloadDir: (dir: string) => invoke<void>("set_download_dir", { dir }),
+  setName: (name: string) => invoke<void>("set_name", { name }),
+  /** Open the receive folder: `device`'s own folder, or the top one. */
+  openDownloads: (device?: string) => invoke<void>("open_downloads", { device }),
+  setAllow: (id: string, what: Perm, on: boolean) => invoke<void>("set_allow", { id, what, on }),
+  /** Fire-and-forget feature message (remote input). */
+  extSend: (peer: string, v: object) => invoke<void>("ext_send", { peer, v }),
+  extRequest: <T = unknown>(peer: string, v: object) => invoke<T>("ext_request", { peer, v }),
+  fetchPhotos: (peer: string, uris: string[]) => invoke<number>("fetch_photos", { peer, uris }),
+  takeShare: () => invoke<Share | null>("take_share"),
+  /** Put text or a picture ({img, mime}) on this device's clipboard. */
+  clipSet: (v: unknown) => invoke<void>("clip_set", { v }),
+  /** Phone: download files from a PC (see PcFiles). */
+  fetchFiles: (peer: string, paths: string[]) => invoke<void>("fetch_files", { peer, paths }),
+  /** Open a received file with its usual app. */
+  openFile: (path: string) => invoke<void>("open_file", { path }),
+  /** Real names of picked files (Android pickers give content:// links). */
+  itemNames: (paths: string[]) => invoke<string[]>("item_names", { paths }),
+  /** Write a file we made (a scanned PDF) and get its path, to send it. */
+  saveTemp: (name: string, data: string) => invoke<string>("save_temp", { name, data }),
+  /** PC: files picked with "Send with Bun Connect" in Explorer. */
+  takeSendPick: () => invoke<string[]>("take_send_pick"),
+  /** PC: the Explorer right-click entry. Leave `on` out to read it. */
+  explorerMenu: (on?: boolean) => invoke<boolean>("explorer_menu", { on }),
+  notifModes: () => invoke<Record<string, NotifMode>>("notif_modes"),
+  setNotifMode: (pkg: string, mode: NotifMode | "show") => invoke<void>("set_notif_mode", { pkg, mode }),
+  /** Phone: wake a sleeping PC with its network addresses (Wake-on-LAN). */
+  wake: (macs: string[]) => invoke<void>("wake", { macs }),
+  /** PC: lock Windows when this phone leaves. Leave `on` out to read it. */
+  lockOnLeave: (peer: string, on?: boolean) => invoke<boolean>("lock_on_leave", { peer, on }),
+  /** Phone-only Kotlin helpers: status, background, notif_settings, app_settings, ask_photos. */
+  android: <T = unknown>(v: object) => invoke<T>("android", { v }),
+  webStart: (paths: string[]) => invoke<{ urls: string[]; svg: string }>("web_start", { paths }),
+  webStop: () => invoke<void>("web_stop"),
+  nearby: () => invoke<Nearby[]>("nearby"),
+  pairNearby: (device: Nearby) => invoke<Peer>("pair_nearby", { device }),
+  confirmCode: (id: string) => invoke<string>("confirm_code", { id }),
+  answerPair: (id: string, accept: boolean) => invoke<void>("answer_pair", { id, accept }),
+  /** Phone: play this PC's sound here. */
+  listen: (peer: string, on: boolean) => invoke<void>("listen", { peer, on }),
+  /** PC: where the phone's mic plays (pick a virtual cable to use it as a microphone). */
+  audioOutputs: () => invoke<{ list: [string, string][]; selected: string | null }>("audio_outputs"),
+  setMicOut: (id: string | null) => invoke<void>("set_mic_out", { id }),
+  /** PC: stop sending sound to phones and playing their mic. */
+  stopStreams: () => invoke<void>("stop_streams"),
+  /** PC: start with Windows. Leave `on` out to read it. */
+  autostart: (on?: boolean) => invoke<boolean>("autostart", { on }),
+  /** PC: keep running in the tray when the window closes. Leave `on` out to read it. */
+  keepRunning: (on?: boolean) => invoke<boolean>("keep_running", { on }),
+};
+
+/** Bytes as base64, in slices (String.fromCharCode takes limited arguments). */
+export function b64(buf: ArrayBuffer): string {
+  const u = new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export const isPhone = (p: { platform: string } | null | undefined) => p?.platform === "android" || p?.platform === "ios";
+
+export const finished = (s: TState) => s === "done" || s === "failed" || s === "declined" || s === "cancelled";
+
+export function fmtBytes(n: number) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${i && n < 10 ? n.toFixed(1) : Math.round(n)} ${units[i]}`;
+}
+
+/** Readable text for any rejection: Rust commands reject with strings, Android plugins with `{ message }`. */
+export function errMsg(e: unknown): string {
+  if (e instanceof Error) return e.message;
+  if (typeof e === "string") return e;
+  const m = (e as { message?: unknown } | null)?.message;
+  return typeof m === "string" ? m : JSON.stringify(e);
+}

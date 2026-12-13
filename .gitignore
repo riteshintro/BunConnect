@@ -1,0 +1,7 @@
+node_modules/
+dist/
+target/
+*.log
+.env*
+# Tauri generated
+apps/app/src-tauri/gen/schemas/

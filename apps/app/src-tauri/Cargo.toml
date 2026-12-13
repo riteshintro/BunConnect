@@ -1,0 +1,65 @@
+[package]
+name = "bun-connect"
+description = "Bun Connect: offline Wi-Fi file sharing and phone remote"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[lib]
+name = "bun_connect_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+bun-connect-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+qrcode = { version = "0.15", default-features = false, features = ["svg"] }
+base64 = "0.23"
+tokio = { version = "1", features = ["time"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-barcode-scanner = "2"
+jni = "0.21"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+enigo = "0.6"
+arboard = { version = "3", default-features = false }
+png = "0.18"
+tauri-plugin-notification = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+
+[target.'cfg(windows)'.dependencies]
+clipboard-win = "5"
+windows = { version = "0.62", features = [
+    "Media_Control",
+    "Foundation",
+    "Foundation_Collections",
+    "Data_Pdf",
+    "Storage_Streams",
+    "Graphics_Imaging",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Printing",
+    "Win32_Storage_Xps",
+    "Win32_Media_Audio",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_System_Shutdown",
+    "Win32_System_Power",
+    "Win32_UI_WindowsAndMessaging",
+] }
