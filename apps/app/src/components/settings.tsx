@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
-import { BatteryCharging, Bell, ChevronRight, FolderOpen, Monitor, Moon, Printer, ShieldCheck, Sun, Wifi, X } from "lucide-react";
+import { BatteryCharging, Bell, ChevronRight, FolderOpen, Monitor, Moon, Printer, RefreshCw, ShieldCheck, Sun, Wifi, X } from "lucide-react";
 import { toast } from "sonner";
 import { SectionLabel } from "@/components/device-view";
 import { MicOutSelect } from "@/components/pc-streams";
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, errMsg, type Info, type NotifMode } from "@/lib/api";
 import { setTheme, useTheme, type Theme } from "@/lib/theme";
+import { AUTO_UPDATE, autoUpdate, offerUpdate } from "@/lib/update";
 import { cn, phoneFull } from "@/lib/utils";
 
 type Props = {
@@ -72,6 +73,16 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
   const [name, setName] = useState(info?.name ?? "");
   const [ver, setVer] = useState("");
   useEffect(() => void getVersion().then(setVer, () => {}), []);
+  const [autoUp, setAutoUp] = useState(autoUpdate);
+  const [checking, setChecking] = useState(false);
+  const checkNow = () => {
+    setChecking(true);
+    api
+      .update("check")
+      .then((u) => (u ? offerUpdate(u.version, mobile) : toast.success(`Bun Connect ${ver} is the latest version`)))
+      .catch((e) => toast.error(`Couldn't check for updates: ${errMsg(e)}`))
+      .finally(() => setChecking(false));
+  };
   // PC: background behaviour. Phone: whether Android may limit the background link.
   const [keep, setKeep] = useState<boolean | null>(null);
   const [auto, setAuto] = useState<boolean | null>(null);
@@ -298,12 +309,35 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
         )}
 
         <Group title="About">
-          <Row title="Bun Connect" sub={ver ? `Version ${ver}` : undefined} />
+          <Row title="Bun Connect" sub={ver ? `Version ${ver}` : undefined}>
+            <Button size="sm" variant="outline" disabled={checking} onClick={checkNow}>
+              <RefreshCw className={cn("size-4", checking && "animate-spin")} />
+              Check for updates
+            </Button>
+          </Row>
+          <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+            <span className="flex-1">
+              <span className="block text-sm font-medium">Update automatically</span>
+              <span className="block text-xs text-muted-foreground">
+                {autoUp
+                  ? mobile
+                    ? "Checks GitHub for new versions and asks before installing."
+                    : "Checks GitHub for new versions and installs them while the PC isn't in use."
+                  : "Off: never checks. Use Check for updates."}
+              </span>
+            </span>
+            <Switch
+              checked={autoUp}
+              onCheckedChange={(on) => (localStorage.setItem(AUTO_UPDATE, on ? "1" : "0"), setAutoUp(on))}
+            />
+          </label>
           <Row
             title="Device ID"
             sub={<span className="font-mono">{info?.id.slice(0, 16).match(/.{4}/g)?.join(" ")}</span>}
           />
-          <p className="px-4 py-2.5 text-xs text-muted-foreground">Works on your Wi-Fi only. No account, no cloud, nothing leaves your network.</p>
+          <p className="px-4 py-2.5 text-xs text-muted-foreground">
+            Works on your Wi-Fi only. No account, no cloud, nothing leaves your network. The only internet use is the update check.
+          </p>
         </Group>
       </DialogContent>
     </Dialog>

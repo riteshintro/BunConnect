@@ -148,6 +148,7 @@ async fn browser_fallback() {
     assert_eq!(std::fs::read(a.download_dir().join("Browser/hello world.txt")).unwrap(), b"hi from a browser");
     let done = wait(&mut ev, |v| v.peer == "browser" && v.state == TState::Done).await;
     assert_eq!(done.label, "hello world.txt");
+    assert_eq!(done.path.map(std::path::PathBuf::from), Some(a.download_dir().join("Browser/hello world.txt")));
 
     // Path tricks and a wrong token get nothing.
     assert_eq!(http(&format!("{base}u/..%2F..%2Fevil.txt"), "PUT", b"x").await.0, 400);

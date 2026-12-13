@@ -83,6 +83,9 @@ pub struct TransferView {
     pub error: Option<String>,
     /// Folder the files are saved to (incoming only).
     pub dir: Option<String>,
+    /// The first file on this device, to show it later: received (once saved, after any renaming)
+    /// or sent (when picked from a path).
+    pub path: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -417,6 +420,10 @@ impl Node {
             state: TState::Waiting,
             error: None,
             dir: None,
+            path: items.first().and_then(|i| match &i.source {
+                transfer::Source::Path(p) => Some(p.to_string_lossy().into_owned()),
+                transfer::Source::File(_) => None,
+            }),
         };
         conn.cmd.send(Cmd::Send { job, items, view, ticket }).map_err(|_| "Device is offline")?;
         Ok(job)

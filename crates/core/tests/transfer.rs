@@ -94,9 +94,12 @@ async fn pair_send_resume_decline() {
     a.respond(b.id(), job, true).unwrap();
     let started = wait(&mut a_ev, |v| v.job == job && v.state == TState::Active).await;
     assert_eq!(started.done, 1024 * 1024, "receiver must resume from the .bcpart");
-    wait(&mut a_ev, |v| v.job == job && v.state == TState::Done).await;
+    let got = wait(&mut a_ev, |v| v.job == job && v.state == TState::Done).await;
     let sent = wait(&mut b_ev, |v| v.job == job && v.state != TState::Waiting && v.state != TState::Active).await;
     assert_eq!(sent.state, TState::Done, "sender error: {:?}", sent.error);
+    // History can show the first file on each side.
+    assert_eq!(got.path.map(PathBuf::from), Some(dl.join("big.bin")));
+    assert_eq!(sent.path.map(PathBuf::from), Some(src.join("big.bin")));
 
     assert_eq!(read(&dl.join("big.bin")), big);
     assert_eq!(read(&dl.join("Album/one.txt")), b"one");
@@ -116,6 +119,10 @@ async fn pair_send_resume_decline() {
     let job3 = b.send(a.id(), items_from_paths(&[src.join("Album/one.txt")]).unwrap()).unwrap();
     wait(&mut b_ev, |v| v.job == job3 && v.state == TState::Done).await;
     assert_eq!(read(&dl.join("one.txt")), b"one");
+    // A renamed file: the path is where it really went.
+    let job4 = b.send(a.id(), items_from_paths(&[src.join("Album/one.txt")]).unwrap()).unwrap();
+    let got = wait(&mut a_ev, |v| v.job == job4 && v.state == TState::Done).await;
+    assert_eq!(got.path.map(PathBuf::from), Some(dl.join("one (1).txt")));
 
     // Forgetting drops the link, and the forgotten side can't reconnect.
     a.forget(b.id());

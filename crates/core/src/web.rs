@@ -252,6 +252,7 @@ async fn upload(tcp: &mut TcpStream, node: &Node, name: PathBuf, len: u64, mut f
         state: TState::Active,
         error: None,
         dir: Some(root.to_string_lossy().into_owned()),
+        path: None,
     };
     node.emit_transfer(&view);
 
@@ -279,7 +280,10 @@ async fn upload(tcp: &mut TcpStream, node: &Node, name: PathBuf, len: u64, mut f
         }
         out.flush().await?;
         drop(out); // closed before rename (Windows)
-        tokio::fs::rename(&part, unique(&root.join(&name)).await).await
+        let dest = unique(&root.join(&name)).await;
+        tokio::fs::rename(&part, &dest).await?;
+        view.path = Some(dest.to_string_lossy().into_owned());
+        Ok(())
     }
     .await;
 

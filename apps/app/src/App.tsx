@@ -54,6 +54,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Toaster } from "@/components/ui/sonner";
+import { autoCheck } from "@/lib/update";
 import { Switch } from "@/components/ui/switch";
 import {
   api,
@@ -148,6 +149,16 @@ export function App() {
     const b = setInterval(backup, 600_000);
     return () => (clearInterval(t), clearInterval(b));
   }, [onlinePhones]);
+
+  // Updates from GitHub: a minute after start, then every 6 hours.
+  const ready = info !== null;
+  useEffect(() => {
+    if (!ready) return;
+    const run = () => autoCheck(mobile, () => !peersRef.current.some((p) => p.online)).catch(() => {});
+    const first = setTimeout(run, 60_000);
+    const every = setInterval(run, 6 * 3600_000);
+    return () => (clearTimeout(first), clearInterval(every));
+  }, [ready, mobile]);
 
   useEffect(() => {
     const takeShare = () => api.takeShare().then((s) => s && setShare(s));

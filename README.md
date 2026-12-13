@@ -23,6 +23,12 @@ All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect
    **Pair**, pick the PC under **Nearby**, check both screens show the same 6-digit code, and tap
    **Allow** on the PC.
 
+**Updates** come from this repo's releases. The PC app checks every 6 hours and installs a new version
+by itself while the PC isn't in use (or tap **Restart** when it offers). The phone app asks first:
+tap **Install**, then **Update** on Android's screen (the first time, allow Bun Connect to install
+apps). Turn it off in Settings → **Update automatically**; the update check is the only time Bun
+Connect uses the internet.
+
 Roadmap and design notes: [PLAN.md](PLAN.md).
 
 ## What works now
@@ -42,8 +48,11 @@ Roadmap and design notes: [PLAN.md](PLAN.md).
 - **Desktop**: drag files from Explorer onto a device, pick files or folders, choose and open the
   receive folder (default `Downloads\Bun Connect`).
 - **One folder per device**: received files go to `<receive folder>\<device name>\` (browser uploads to
-  `Browser\`). Each device's **Files** tile shows what was sent and received, with history; its **Chat**
-  tile shows the conversation. Both still open while the device is offline.
+  `Browser\`). Each device's **Files** tile shows what was sent and received, with history: tap an
+  entry to see the file (PC: File Explorer opens with it selected; phone: it opens). Its **Chat** tile
+  shows the conversation. Both still open while the device is offline.
+- **Camera (Android)**: **Camera** on a device's Files screen opens the phone's camera app; the photo
+  is sent to that device.
 - **Share sheet (Android)**: "Send to PC" in any app's Share menu. Files go to the picked device;
   a shared link can be opened on the PC, and text copied to the PC's clipboard.
 - **Remote (phone -> PC)**: touchpad (tap, two-finger tap = right click, two-finger scroll, hold to

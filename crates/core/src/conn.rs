@@ -242,6 +242,7 @@ impl Ctx {
             state: TState::Offered,
             error: None,
             dir: Some(self.node.device_dir(&self.peer_name).to_string_lossy().into_owned()),
+            path: None,
         };
         let asked_for = ticket.is_some_and(|t| self.node.take_ticket(&self.peer, &t));
         if asked_for || self.node.auto_accept(&self.peer) {

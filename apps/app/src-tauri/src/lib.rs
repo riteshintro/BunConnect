@@ -326,11 +326,37 @@ fn save_temp(app: AppHandle, name: String, data: String) -> R<String> {
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
     let name = std::path::Path::new(&name).file_name().ok_or("Bad name")?.to_owned();
     let dir = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("made");
-    let _ = std::fs::remove_dir_all(&dir); // ponytail: keeps only the newest; a send reads it right away
+    // Old ones go after a day: a send reads its file only once the other device accepts.
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().unwrap_or_default() > Duration::from_secs(86_400)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(name);
     std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+/// History: show a file. PC: File Explorer opens with it selected. Phone: it opens in its usual app.
+#[tauri::command]
+async fn show_file(app: AppHandle, path: String) -> R<()> {
+    if !std::path::Path::new(&path).exists() {
+        return Err("It's no longer there: it was moved or deleted".into());
+    }
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener().reveal_item_in_dir(&path).map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        tauri::async_runtime::spawn_blocking(move || android::call(&serde_json::json!({ "op": "open_file", "path": path })))
+            .await
+            .map_err(|e| e.to_string())?
+            .map(|_| ())
+    }
 }
 
 /// Open a file with its usual app.
@@ -524,6 +550,9 @@ fn name_from_uri(uri: &str) -> String {
 /// Windows starts Bun Connect at login with this, so it opens straight into the tray.
 #[cfg(desktop)]
 const HIDDEN: &str = "--hidden";
+/// Marker: show the window on the next start even if started hidden (after an update the user started).
+#[cfg(desktop)]
+const SHOW_ONCE: &str = "show-once";
 /// `--send <path>`: from Explorer's right-click menu.
 #[cfg(desktop)]
 const SEND: &str = "--send";
@@ -663,9 +692,10 @@ fn desktop_setup(app: &tauri::App, data_dir: &std::path::Path) -> tauri::Result<
         });
     }
     let args: Vec<String> = std::env::args().collect();
+    let show_once = std::fs::remove_file(data_dir.join(SHOW_ONCE)).is_ok();
     if args.iter().any(|a| a == SEND) {
         send_pick(app.handle(), &args);
-    } else if !args.iter().any(|a| a == HIDDEN) {
+    } else if show_once || !args.iter().any(|a| a == HIDDEN) {
         show_main(app.handle());
     }
     Ok(())
@@ -727,6 +757,47 @@ fn autostart(app: AppHandle, on: Option<bool>) -> R<bool> {
     }
 }
 
+/// Updates from GitHub Releases. "check": is there a newer version? The PC also downloads it and
+/// checks its signature. Returns {version, notes} or null. "install": the PC installs it and
+/// restarts; the phone downloads the APK and opens Android's installer.
+#[tauri::command]
+async fn update(app: AppHandle, step: String) -> R<Option<Value>> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_updater::{Update, UpdaterExt};
+        static READY: Mutex<Option<(Update, Vec<u8>)>> = Mutex::new(None);
+        let e = |e: tauri_plugin_updater::Error| e.to_string();
+        if step == "install" {
+            let (u, bytes) = READY.lock().unwrap().take().ok_or("No update is ready")?;
+            // The restart reuses this run's arguments: if it started hidden but is on screen now, show it again.
+            if app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                if let Some(d) = DATA_DIR.get() {
+                    let _ = std::fs::write(d.join(SHOW_ONCE), "");
+                }
+            }
+            u.install(bytes).map_err(e)?; // Windows: starts the installer and quits
+            app.restart();
+        }
+        let mut b = app.updater_builder();
+        if std::env::var_os("BUNC_UPDATE_TEST").is_some() {
+            b = b.version_comparator(|_, _| true); // testing: take the latest release even if it isn't newer
+        }
+        let Some(u) = b.build().map_err(e)?.check().await.map_err(e)? else { return Ok(None) };
+        let info = serde_json::json!({ "version": u.version, "notes": u.body });
+        let bytes = u.download(|_, _| {}, || {}).await.map_err(e)?;
+        *READY.lock().unwrap() = Some((u, bytes));
+        Ok(Some(info))
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        let v = tauri::async_runtime::spawn_blocking(move || android::call(&serde_json::json!({ "op": "update", "step": step })))
+            .await
+            .map_err(|e| e.to_string())??;
+        Ok((!v.is_null()).then_some(v))
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -740,7 +811,8 @@ pub fn run() {
     #[cfg(desktop)]
     let builder = builder
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
-        .plugin(tauri_plugin_notification::init());
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build());
     let builder = builder.plugin(tauri_plugin_dialog::init()).plugin(tauri_plugin_opener::init());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
@@ -778,6 +850,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             info,
+            update,
             pair_code,
             pair_with,
             pair_with_code,
@@ -799,6 +872,7 @@ pub fn run() {
             clip_set,
             fetch_files,
             open_file,
+            show_file,
             item_names,
             save_temp,
             explorer_menu,

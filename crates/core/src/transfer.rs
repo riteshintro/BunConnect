@@ -196,7 +196,10 @@ impl Incoming {
     async fn finish_file(&mut self) -> io::Result<()> {
         let (size, rel) = &self.files[self.idx];
         let dest = unique(&self.root.join(rel)).await;
-        fs::rename(part_path(&self.root, rel, *size), dest).await?;
+        fs::rename(part_path(&self.root, rel, *size), &dest).await?;
+        if self.idx == 0 {
+            self.view.path = Some(dest.to_string_lossy().into_owned());
+        }
         self.idx += 1;
         Ok(())
     }

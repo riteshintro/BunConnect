@@ -2,6 +2,8 @@ import type { Transfer } from "@/lib/api";
 
 /** A finished transfer, kept on this device so the Files screen can show past sharing. */
 export type HistoryItem = Pick<Transfer, "job" | "peer" | "peer_name" | "incoming" | "label" | "count" | "total" | "state" | "error" | "dir"> & {
+  /** Missing in history from before 0.1.1. */
+  path?: string | null;
   at: number;
 };
 
@@ -23,8 +25,8 @@ export function saveHistory(list: HistoryItem[]) {
 
 export function addHistory(list: HistoryItem[], t: Transfer): HistoryItem[] {
   if (list.some((h) => h.job === t.job)) return list;
-  const { job, peer, peer_name, incoming, label, count, total, state, error, dir } = t;
-  return saveHistory([{ job, peer, peer_name, incoming, label, count, total, state, error, dir, at: Date.now() }, ...list]);
+  const { job, peer, peer_name, incoming, label, count, total, state, error, dir, path } = t;
+  return saveHistory([{ job, peer, peer_name, incoming, label, count, total, state, error, dir, path, at: Date.now() }, ...list]);
 }
 
 /** "Today", "Yesterday" or a short date, for grouping. */

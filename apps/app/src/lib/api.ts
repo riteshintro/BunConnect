@@ -25,6 +25,8 @@ export type Transfer = {
   state: TState;
   error: string | null;
   dir: string | null;
+  /** The first file on this device (received: once saved; sent: if picked from a path). */
+  path: string | null;
   /** bytes/s, computed in the UI */
   speed?: number;
 };
@@ -92,6 +94,8 @@ export const api = {
   fetchFiles: (peer: string, paths: string[]) => invoke<void>("fetch_files", { peer, paths }),
   /** Open a received file with its usual app. */
   openFile: (path: string) => invoke<void>("open_file", { path }),
+  /** PC: File Explorer with the file selected. Phone: open it. */
+  showFile: (path: string) => invoke<void>("show_file", { path }),
   /** Real names of picked files (Android pickers give content:// links). */
   itemNames: (paths: string[]) => invoke<string[]>("item_names", { paths }),
   /** Write a file we made (a scanned PDF) and get its path, to send it. */
@@ -99,6 +103,8 @@ export const api = {
   /** PC: files picked with "Send with Bun Connect" in Explorer. */
   takeSendPick: () => invoke<string[]>("take_send_pick"),
   /** PC: the Explorer right-click entry. Leave `on` out to read it. */
+  /** "check": a newer version on GitHub, or null. "install": PC restarts into it; phone opens Android's installer. */
+  update: (step: "check" | "install") => invoke<{ version: string; notes: string } | null>("update", { step }),
   explorerMenu: (on?: boolean) => invoke<boolean>("explorer_menu", { on }),
   notifModes: () => invoke<Record<string, NotifMode>>("notif_modes"),
   setNotifMode: (pkg: string, mode: NotifMode | "show") => invoke<void>("set_notif_mode", { pkg, mode }),

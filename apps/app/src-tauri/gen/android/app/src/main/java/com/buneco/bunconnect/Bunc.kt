@@ -111,6 +111,16 @@ object Bunc {
         "ring" -> ring(o.optBoolean("on", true))
         "battery" -> open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${app.packageName}")))
         "open_fd" -> openFd(o.getString("uri"))
+        "open_file" -> {
+            val f = java.io.File(o.getString("path"))
+            val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", f)
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension.lowercase()) ?: "*/*"
+            try {
+                open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            } catch (e: android.content.ActivityNotFoundException) {
+                throw Exception("No app on this phone opens ${f.name}")
+            }
+        }
         "offer" -> { if (!visible) offer(o); null }
         "offer_clear" -> { nm().cancel(o.getString("job").hashCode()); null }
         "received" -> {
@@ -133,6 +143,7 @@ object Bunc {
         }
         "media_get" -> mediaNow()
         "media" -> media(o.getString("action"))
+        "update" -> update(o.getString("step"))
         "photos" -> photos(o)
         "thumb" -> thumb(o.getString("uri"))
         "notif_reply" -> BuncNotifs.reply(o.getString("key"), o.getString("text"))
@@ -441,6 +452,40 @@ object Bunc {
         return null
     }
 
+    // ------------------------------------------------------------ updates
+
+    /** Updates from GitHub Releases: the latest.json the PC reads too. "check" returns {version, notes}
+     *  or null; "install" downloads the APK and opens Android's installer, which only accepts an APK
+     *  signed with the same key as this app. */
+    private fun update(step: String): Any? {
+        val m = JSONObject(web(UPDATES).bufferedReader().use { it.readText() })
+        val v = m.getString("version")
+        if (!newer(v, app.packageManager.getPackageInfo(app.packageName, 0).versionName ?: "0")) return null
+        if (step == "check") return JSONObject().put("version", v).put("notes", m.optString("notes"))
+        if (!app.packageManager.canRequestPackageInstalls()) {
+            open(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")))
+            throw Exception("Allow Bun Connect to install apps, then tap Install again")
+        }
+        val f = java.io.File(app.cacheDir, "update.apk")
+        web(m.getJSONObject("android").getString("url")).use { i -> f.outputStream().use { i.copyTo(it) } }
+        val uri = FileProvider.getUriForFile(app, "${app.packageName}.fileprovider", f)
+        return open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
+    private fun web(url: String) = (java.net.URL(url).openConnection() as java.net.HttpURLConnection)
+        .apply { connectTimeout = 15_000; readTimeout = 30_000 }.inputStream
+
+    /** Is version a newer than b? ("0.1.10" > "0.1.9") */
+    private fun newer(a: String, b: String): Boolean {
+        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
+        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
+        for (i in 0 until maxOf(x.size, y.size)) {
+            val d = x.getOrElse(i) { 0 } - y.getOrElse(i) { 0 }
+            if (d != 0) return d > 0
+        }
+        return false
+    }
+
     private fun notifAccess() = NotificationManagerCompat.getEnabledListenerPackages(app).contains(app.packageName)
 
     // ------------------------------------------------------------ media
@@ -596,3 +641,5 @@ class BuncBoot : android.content.BroadcastReceiver() {
         if (ctx.getSharedPreferences("bunc", Context.MODE_PRIVATE).getBoolean("bg", true)) BuncService.start(ctx)
     }
 }
+
+private const val UPDATES = "https://github.com/riteshintro/BunConnect/releases/latest/download/latest.json"

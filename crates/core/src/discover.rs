@@ -73,12 +73,17 @@ pub(crate) struct PairAsk {
 }
 
 impl Node {
-    /// Answer discovery queries on `port` (normally `DISCOVERY_PORT`). Does nothing if the port
-    /// is taken, e.g. by a second copy of the app.
+    /// Answer discovery queries on `port` (normally `DISCOVERY_PORT`). While the port is taken,
+    /// e.g. by another copy of the app, it tries again every 10 s.
     pub async fn listen_discovery(&self, port: u16) {
-        let Ok(sock) = UdpSocket::bind(("0.0.0.0", port)).await else { return };
         let n = self.clone();
         tokio::spawn(async move {
+            let sock = loop {
+                match UdpSocket::bind(("0.0.0.0", port)).await {
+                    Ok(s) => break s,
+                    Err(_) => tokio::time::sleep(Duration::from_secs(10)).await,
+                }
+            };
             let mut buf = [0u8; 64];
             loop {
                 let Ok((len, from)) = sock.recv_from(&mut buf).await else { continue };
