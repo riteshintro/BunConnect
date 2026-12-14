@@ -53,7 +53,7 @@ export function Status({ p, kind, battery }: { p: Peer; kind?: boolean; battery?
   return (
     <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
       <span className={cn("size-2 shrink-0 rounded-full", p.online ? "bg-green-500" : "bg-muted-foreground/40")} />
-      {p.online ? "Connected" : "Offline, reconnecting…"}
+      {p.online ? "Connected" : p.unpaired ? "Not paired there anymore. Pair again." : "Offline, reconnecting…"}
       {kind && p.online && ` · ${KIND[p.platform] ?? p.platform}`}
       {p.online && battery !== undefined && battery >= 0 && ` · ${battery}%`}
     </span>

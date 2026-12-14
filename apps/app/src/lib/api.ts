@@ -11,6 +11,8 @@ export type Peer = {
   online: boolean;
   auto_accept: boolean;
   allow: Perm[];
+  /** It no longer has this device paired (removed there or reinstalled): pair again. */
+  unpaired: boolean;
 };
 export type TState = "offered" | "waiting" | "active" | "done" | "failed" | "declined" | "cancelled";
 export type Transfer = {

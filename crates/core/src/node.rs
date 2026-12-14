@@ -25,6 +25,8 @@ const TOKEN_TTL: Duration = Duration::from_secs(180);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 const RECONNECT_EVERY: Duration = Duration::from_secs(10);
+/// What a device answers a dialer it doesn't have paired.
+const NOT_PAIRED: &str = "This device is not paired. Pair it first.";
 const TICKET_TTL: Duration = Duration::from_secs(60);
 pub const MAX_FILES: usize = 50_000;
 
@@ -55,6 +57,9 @@ pub struct PeerView {
     pub online: bool,
     pub auto_accept: bool,
     pub allow: Vec<String>,
+    /// It answered that it no longer has this device paired (removed there, or reinstalled):
+    /// reconnecting can't work until the two pair again.
+    pub unpaired: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -131,6 +136,8 @@ pub(crate) struct State {
     token_misses: u32,
     conns: HashMap<String, ConnHandle>,
     dialing: HashSet<String>,
+    /// Paired devices that told us they don't have us paired anymore.
+    unpaired: HashSet<String>,
     /// Our requests waiting for a reply: id -> (peer asked, answer).
     pending: HashMap<u64, (String, oneshot::Sender<Result<Value, String>>)>,
     /// Files we asked a peer for: (peer, ticket, when).
@@ -169,6 +176,7 @@ impl Node {
                 token_misses: 0,
                 conns: HashMap::new(),
                 dialing: HashSet::new(),
+                unpaired: HashSet::new(),
                 pending: HashMap::new(),
                 tickets: Vec::new(),
                 web: None,
@@ -294,6 +302,7 @@ impl Node {
                 online: st.conns.contains_key(&p.id),
                 auto_accept: p.auto_accept,
                 allow: p.allow.clone(),
+                unpaired: st.unpaired.contains(&p.id),
             })
             .collect()
     }
@@ -302,6 +311,7 @@ impl Node {
         {
             let mut st = self.lock();
             st.trusted.retain(|p| p.id != id);
+            st.unpaired.remove(id);
             st.conns.remove(id); // dropping the handle closes the connection
             save_json(&self.0.dir.join("trusted.json"), &st.trusted);
         }
@@ -533,7 +543,13 @@ impl Node {
             }
         };
         let wait = if ask { HANDSHAKE_TIMEOUT + crate::discover::ASK_TIMEOUT } else { HANDSHAKE_TIMEOUT };
-        let (tls, hello) = timeout(wait, handshake).await.map_err(|_| "timed out".to_string())??;
+        let (tls, hello) = match timeout(wait, handshake).await.map_err(|_| "timed out".to_string())? {
+            Err(e) if e == NOT_PAIRED && self.lock().unpaired.insert(expect.to_string()) => {
+                self.emit_peers();
+                return Err(e);
+            }
+            r => r?,
+        };
         self.attach(TlsStream::Client(tls), expect.to_string(), hello, self.0.fp.clone(), remote);
         Ok(())
     }
@@ -584,7 +600,7 @@ impl Node {
         if st.trusted.iter().any(|p| p.id == peer) {
             return Ok(());
         }
-        let Some(given) = token else { return Err("This device is not paired. Pair it first.".into()) };
+        let Some(given) = token else { return Err(NOT_PAIRED.into()) };
         let live = st.token.as_ref().filter(|(_, at)| at.elapsed() < TOKEN_TTL).map(|(t, _)| t.clone());
         let Some(t) = live else { return Err("This pairing code has expired. Show a new code and try again.".into()) };
         if same(&t, given) {
@@ -630,6 +646,7 @@ impl Node {
                 }),
             }
             save_json(&self.0.dir.join("trusted.json"), &st.trusted);
+            st.unpaired.remove(&peer);
             if let Some(old) = st.conns.get(&peer) {
                 let low = if self.0.fp < peer { &self.0.fp } else { &peer };
                 if old.dialer != dialer && dialer != *low {

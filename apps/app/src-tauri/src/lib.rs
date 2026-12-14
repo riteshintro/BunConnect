@@ -698,15 +698,20 @@ fn desktop_setup(app: &tauri::App, data_dir: &std::path::Path) -> tauri::Result<
     tray.build(app)?;
     let _ = DATA_DIR.set(data_dir.to_path_buf());
     KEEP_RUNNING.store(!data_dir.join(QUIT_ON_CLOSE).exists(), std::sync::atomic::Ordering::Relaxed);
-    // Devices should find the PC after a restart too: start with Windows unless the user said no.
+    // Windows' startup entry and Explorer menu belong to the installed app: a test copy (its own
+    // BUNC_DATA_DIR) or a debug build would point them at itself.
+    let integrate = std::env::var_os("BUNC_DATA_DIR").is_none() && !cfg!(debug_assertions);
+    // Devices should find the PC after a restart too: start with Windows unless the user said no,
+    // and keep the entry pointing at this copy of the app.
     let marker = data_dir.join("autostart-chosen");
-    if !marker.exists() {
-        let _ = app.autolaunch().enable();
+    let autolaunch = app.autolaunch();
+    if integrate && (!marker.exists() || autolaunch.is_enabled().unwrap_or(false)) {
+        let _ = autolaunch.enable();
         let _ = std::fs::write(marker, "on");
     }
     // Explorer's "Send with Bun Connect": on from the first run, kept pointing at this app.
     #[cfg(windows)]
-    {
+    if integrate {
         let first = !data_dir.join("explorer-menu-chosen").exists();
         let dir = data_dir.to_path_buf();
         std::thread::spawn(move || {

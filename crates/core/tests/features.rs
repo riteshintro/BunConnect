@@ -326,3 +326,22 @@ async fn finds_a_moved_device() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+/// Removed on one side: the other side says so instead of reconnecting forever.
+#[tokio::test(flavor = "multi_thread")]
+async fn shows_when_the_other_side_unpaired() {
+    let (a, _a_ev, a_dir) = node("unpair-a").await;
+    let (b, _b_ev, b_dir) = node("unpair-b").await;
+    pair(&a, &b).await;
+    a.forget(&b.id());
+    let shown = tokio::time::timeout(Duration::from_secs(25), async {
+        while !b.peers().iter().any(|p| p.id == a.id() && p.unpaired && !p.online) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await;
+    assert!(shown.is_ok(), "b should show a as unpaired");
+    for d in [a_dir, b_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
