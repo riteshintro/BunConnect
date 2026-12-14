@@ -13,7 +13,9 @@ import { Toaster as Sonner, type ToasterProps } from "sonner";
 const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
-      className="toaster group"
+      // An open dialog turns off taps outside itself (pointer-events: none on the page); toasts
+      // still need theirs, or a tap on "Install" falls through to what's underneath.
+      className="toaster group pointer-events-auto"
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,

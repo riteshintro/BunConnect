@@ -70,6 +70,11 @@ function DialogContent({
           className
         )}
         {...props}
+        onInteractOutside={(e) => {
+          // Toasts sit outside every dialog: tapping one (Install…) shouldn't close it.
+          if ((e.target as Element).closest?.("[data-sonner-toaster]")) e.preventDefault();
+          props.onInteractOutside?.(e);
+        }}
       >
         {children}
         <BackCloses />
