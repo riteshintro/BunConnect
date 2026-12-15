@@ -7,31 +7,36 @@ import { Button } from "@/components/ui/button";
 import { api, errMsg, type ChatMsg, type Peer } from "@/lib/api";
 import { useBack } from "@/lib/back";
 import { clock, dayLabel } from "@/lib/history";
+import { pastedFiles } from "@/lib/paste";
 import { cn } from "@/lib/utils";
 
-const KEY = "bunc.chats";
-const KEEP = 500;
+// The history lives in the core (chats.db, see chat.rs); a window holds the latest of it.
+const SHOWN = 500;
+const OLD = "bunc.chats"; // where the history was kept before chats.db
 
-export function loadChats(): Record<string, ChatMsg[]> {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) ?? "{}");
-  } catch {
-    return {};
+/** The latest messages with each device. `migrate` (main window only): first move what this
+ * window's own storage still holds into the database. */
+export async function loadChats(limit = SHOWN, migrate = false): Promise<Record<string, ChatMsg[]>> {
+  const old = migrate ? localStorage.getItem(OLD) : null;
+  if (old) {
+    try {
+      await api.chatImport(JSON.parse(old));
+      localStorage.removeItem(OLD);
+    } catch (e) {
+      console.error("chat import", e); // kept, tried again next start
+    }
   }
+  return api.chatRecent(limit);
 }
 
-function save(all: Record<string, ChatMsg[]>) {
-  localStorage.setItem(KEY, JSON.stringify(all));
-  return all;
-}
-
+/** Shown in this window (the core already keeps it). */
 export function addMsg(all: Record<string, ChatMsg[]>, peer: string, m: ChatMsg) {
-  return save({ ...all, [peer]: [...(all[peer] ?? []), m].slice(-KEEP) });
+  return { ...all, [peer]: [...(all[peer] ?? []), m].slice(-SHOWN) };
 }
 
 export function removeChat(all: Record<string, ChatMsg[]>, peer: string) {
   const { [peer]: _, ...rest } = all;
-  return save(rest);
+  return rest;
 }
 
 type ConvProps = {
@@ -42,6 +47,10 @@ type ConvProps = {
   onBack?: () => void;
   /** Pick files and send them in the chat. */
   onAttach?: () => void;
+  /** Delete one message (asks first). */
+  onDelete?: (m: ChatMsg) => void;
+  /** Files pasted with Ctrl+V (a screenshot, or files copied in File Explorer): send them. */
+  onPasteFiles?: (paths: string[]) => void;
   /** Where files from this device land here (for previews). */
   fileDir?: string;
 };
@@ -76,7 +85,7 @@ function FileCard({ m, peer, fileDir }: { m: ChatMsg; peer: Peer; fileDir?: stri
 }
 
 /** One conversation: messages by day, copy, and the message box. */
-export function Conversation({ peer, msgs, onSent, onClear, onBack, onAttach, fileDir }: ConvProps) {
+export function Conversation({ peer, msgs, onSent, onClear, onBack, onAttach, onPasteFiles, onDelete, fileDir }: ConvProps) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement>(null);
@@ -136,7 +145,7 @@ export function Conversation({ peer, msgs, onSent, onClear, onBack, onAttach, fi
           return (
             <div key={i} className="flex flex-col">
               {newDay && <p className="my-2 self-center rounded-full bg-muted px-3 py-0.5 text-xs text-muted-foreground">{day}</p>}
-              <div className={cn("flex max-w-[85%] items-end gap-1", m.me ? "self-end" : "self-start")}>
+              <div className={cn("group flex max-w-[85%] items-end gap-1", m.me ? "self-end" : "self-start")}>
                 <div className={cn("flex flex-col", m.me ? "order-2 items-end" : "items-start")}>
                   {m.files?.length ? <FileCard m={m} peer={peer} fileDir={fileDir} /> : null}
                   {m.text && (
@@ -151,11 +160,19 @@ export function Conversation({ peer, msgs, onSent, onClear, onBack, onAttach, fi
                   )}
                   <span className="mt-0.5 px-1 text-[11px] text-muted-foreground">{clock(m.at)}</span>
                 </div>
-                {m.text && (
-                  <Button size="icon-sm" variant="ghost" className={cn("mb-5", m.me && "order-1")} onClick={() => copy(m.text)} aria-label="Copy message">
-                    <Copy />
-                  </Button>
-                )}
+                {/* With a mouse they show on pointing; on a phone always. */}
+                <div className={cn("reveal mb-5 flex", m.me && "order-1 flex-row-reverse")}>
+                  {m.text && (
+                    <Button size="icon-sm" variant="ghost" onClick={() => copy(m.text)} aria-label="Copy message" title="Copy">
+                      <Copy />
+                    </Button>
+                  )}
+                  {onDelete && m.id != null && (
+                    <Button size="icon-sm" variant="ghost" onClick={() => onDelete(m)} aria-label="Delete message" title="Delete">
+                      <Trash2 />
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -178,6 +195,10 @@ export function Conversation({ peer, msgs, onSent, onClear, onBack, onAttach, fi
         <textarea
           value={text}
           onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            if (!onPasteFiles || !peer.online) return;
+            pastedFiles(e)?.then((p) => p.length && onPasteFiles(p), (err) => toast.error(errMsg(err)));
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

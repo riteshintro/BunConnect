@@ -181,6 +181,8 @@ object Bunc {
         }
         "pcm" -> pcm(o)
         "pcm_stop" -> { pcmStop(); null }
+        "stt" -> listen()
+        "stt_stop" -> { Handler(Looper.getMainLooper()).post { stt?.stopListening() }; null }
         "print_settings" -> open(Intent(Settings.ACTION_PRINT_SETTINGS))
         "printers" -> { BuncPrint.found(o.getJSONArray("list"), o.getJSONArray("errs")); null }
         "print_done" -> { BuncPrint.done(o.getString("job"), if (o.isNull("err")) null else o.getString("err")); null }
@@ -627,6 +629,64 @@ object Bunc {
         a.runOnUiThread { a.requestPermissions(perms) { granted -> ok = granted == true; done.countDown() } }
         done.await(2, java.util.concurrent.TimeUnit.MINUTES)
         if (!ok) throw Exception(why)
+    }
+
+    // ------------------------------------------------------------ voice typing
+
+    private var stt: android.speech.SpeechRecognizer? = null
+
+    /** One phrase from the phone's own speech recognition (Google's, free, no key): blocks until the
+     *  speaker pauses or "stt_stop", then returns what was heard ("" for nothing). */
+    private fun listen(): String {
+        needPerms(arrayOf(Manifest.permission.RECORD_AUDIO), "Voice typing needs the microphone")
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(app))
+            throw Exception("This phone has no speech recognition. Install or update the Google app.")
+        val done = java.util.concurrent.CountDownLatch(1)
+        var text = ""
+        var err: String? = null
+        var rec: android.speech.SpeechRecognizer? = null
+        val main = Handler(Looper.getMainLooper())
+        main.post {
+            stt?.destroy()
+            val r = android.speech.SpeechRecognizer.createSpeechRecognizer(app)
+            rec = r
+            stt = r
+            r.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onResults(b: Bundle?) {
+                    text = b?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: ""
+                    done.countDown()
+                }
+                override fun onError(e: Int) {
+                    err = sttError(e)
+                    done.countDown()
+                }
+                override fun onReadyForSpeech(p: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(v: Float) {}
+                override fun onBufferReceived(b: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(b: Bundle?) {}
+                override fun onEvent(t: Int, b: Bundle?) {}
+            })
+            r.startListening(Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM))
+        }
+        done.await(2, java.util.concurrent.TimeUnit.MINUTES)
+        main.post { rec?.destroy(); if (stt == rec) stt = null }
+        err?.let { throw Exception(it) }
+        return text
+    }
+
+    /** Null for "heard nothing" (silence, or stopped before any speech): the caller just listens again. */
+    private fun sttError(e: Int): String? = when (e) {
+        android.speech.SpeechRecognizer.ERROR_NO_MATCH, android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+        android.speech.SpeechRecognizer.ERROR_CLIENT -> null
+        android.speech.SpeechRecognizer.ERROR_NETWORK, android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            "Speech recognition needs the internet on this phone (or download its offline language in the Google app)"
+        android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Voice typing needs the microphone"
+        android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "The microphone is busy in another app"
+        12, 13 -> "Speech recognition doesn't support this phone's language" // ERROR_LANGUAGE_NOT_SUPPORTED / _UNAVAILABLE (Android 12+)
+        else -> "Speech recognition failed (error $e)"
     }
 
     // ------------------------------------------------------------ updates

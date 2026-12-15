@@ -4,6 +4,7 @@ mod android;
 mod screen;
 mod clip;
 mod features;
+mod chat;
 #[cfg(windows)]
 mod winmedia;
 #[cfg(windows)]
@@ -58,6 +59,9 @@ fn start_core(data_dir: PathBuf, download_dir: PathBuf) -> R<&'static Core> {
         port
     })
     .map_err(|e| e.to_string())?;
+    if let Err(e) = chat::open(&data_dir) {
+        eprintln!("chat history: {e}");
+    }
     let feat = features::init(node.clone(), data_dir);
     let _ = CORE.set(Core { node, feat });
     Ok(CORE.get().expect("just set"))
@@ -176,6 +180,12 @@ fn pair_code(node: State<Node>) -> R<PairCode> {
 #[tauri::command]
 async fn pair_with_code(node: State<'_, Node>, code: String) -> R<PeerView> {
     node.pair_with_code(&code, DISCOVERY_PORT).await
+}
+
+/// QR (SVG) for any text, e.g. the phone app's download link.
+#[tauri::command]
+fn qr(text: String) -> R<String> {
+    qr_svg(&text)
 }
 
 fn qr_svg(s: &str) -> R<String> {
@@ -321,6 +331,15 @@ async fn fetch_files(node: State<'_, Node>, peer: String, paths: Vec<String>) ->
     node.request(&peer, v, Duration::from_secs(60)).await
 }
 
+/// PC: files copied in File Explorer (Ctrl+C), to paste them into a chat and send them.
+#[tauri::command]
+fn clip_files() -> Vec<String> {
+    #[cfg(windows)]
+    return clipboard_win::get_clipboard::<Vec<String>, _>(clipboard_win::formats::FileList).unwrap_or_default();
+    #[cfg(not(windows))]
+    Vec::new()
+}
+
 /// Write a file the app made (a scanned PDF) to the cache and give its path, to send it.
 #[tauri::command]
 fn save_temp(app: AppHandle, name: String, data: String) -> R<String> {
@@ -363,6 +382,42 @@ async fn pc_direct(op: Option<String>, ssid: Option<String>) -> R<Value> {
     }
 }
 
+/// PC: drag files out of the app into any other (Explorer, a mail, a browser's upload box), the
+/// way Explorer itself does. Returns once they're dropped or the drag is cancelled. A plain
+/// command runs on the main thread, which OLE drag and drop needs.
+#[tauri::command]
+fn drag_out(paths: Vec<String>) -> R<()> {
+    #[cfg(windows)]
+    unsafe {
+        use windows::core::HSTRING;
+        use windows::Win32::System::Com::IDataObject;
+        use windows::Win32::System::Ole::{DROPEFFECT_COPY, IDropSource};
+        use windows::Win32::UI::Shell::{BHID_DataObject, Common::ITEMIDLIST, ILFree, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHParseDisplayName};
+        let mut ids: Vec<*const ITEMIDLIST> = Vec::new();
+        let made = (|| {
+            for p in &paths {
+                let mut id = std::ptr::null_mut();
+                SHParseDisplayName(&HSTRING::from(p.as_str()), None, &mut id, 0, None)
+                    .map_err(|_| "It's no longer there: it was moved or deleted".to_string())?;
+                ids.push(id);
+            }
+            let items = SHCreateShellItemArrayFromIDLists(&ids).map_err(|e| e.to_string())?;
+            items.BindToHandler::<_, IDataObject>(None, &BHID_DataObject).map_err(|e| e.to_string())
+        })();
+        for id in ids {
+            ILFree(Some(id));
+        }
+        // No drop source of our own: the shell supplies the usual one, drag picture included.
+        SHDoDragDrop(None, &made?, None::<&IDropSource>, DROPEFFECT_COPY).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = paths;
+        Err("Not supported here".into())
+    }
+}
+
 /// History: show a file. PC: File Explorer opens with it selected. Phone: it opens in its usual app.
 #[tauri::command]
 async fn show_file(app: AppHandle, path: String) -> R<()> {
@@ -389,6 +444,18 @@ async fn show_file(app: AppHandle, path: String) -> R<()> {
 fn open_file(app: AppHandle, path: String) -> R<()> {
     use tauri_plugin_opener::OpenerExt;
     app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Open the website (optionally at a #section) in the default browser. Only this site, so the page can't open anything else.
+#[tauri::command]
+fn open_site(app: AppHandle, section: Option<String>) -> R<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let s = section.unwrap_or_default();
+    if !s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Bad section".into());
+    }
+    let url = format!("https://riteshintro.github.io/BunConnect/{}", if s.is_empty() { s } else { format!("#{s}") });
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// Real names of picked files; PC: lets chat preview them too.
@@ -698,6 +765,9 @@ fn desktop_setup(app: &tauri::App, data_dir: &std::path::Path) -> tauri::Result<
     tray.build(app)?;
     let _ = DATA_DIR.set(data_dir.to_path_buf());
     KEEP_RUNNING.store(!data_dir.join(QUIT_ON_CLOSE).exists(), std::sync::atomic::Ordering::Relaxed);
+    if notch_load().on {
+        notch_window(app.handle(), true);
+    }
     // Windows' startup entry and Explorer menu belong to the installed app: a test copy (its own
     // BUNC_DATA_DIR) or a debug build would point them at itself.
     let integrate = std::env::var_os("BUNC_DATA_DIR").is_none() && !cfg!(debug_assertions);
@@ -766,6 +836,193 @@ fn keep_running(on: Option<bool>) -> R<bool> {
         let _ = on;
         Err("Only on the PC".into())
     }
+}
+
+/// PC: the notch, a small tab at the top of the screen with the phone's news and shortcuts.
+/// `always`: the small pill stays on screen (else only a thin line until pointed at); `pop`: news
+/// slides out for a few seconds even while it's hidden.
+#[derive(Serialize, serde::Deserialize, Clone)]
+#[serde(default)]
+struct NotchCfg {
+    on: bool,
+    always: bool,
+    pop: bool,
+}
+impl Default for NotchCfg {
+    fn default() -> Self {
+        Self { on: false, always: false, pop: true }
+    }
+}
+#[cfg(desktop)]
+const NOTCH: &str = "notch.json";
+
+#[cfg(desktop)]
+fn notch_load() -> NotchCfg {
+    DATA_DIR.get().and_then(|d| std::fs::read(d.join(NOTCH)).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Opens or closes the notch window. It sizes itself (notch_fit) once its page loads.
+#[cfg(desktop)]
+fn notch_window(app: &AppHandle, on: bool) {
+    match app.get_webview_window("notch") {
+        Some(w) if !on => {
+            let _ = w.destroy();
+        }
+        None if on => {
+            // Built visible, already in place (see-through until the page draws): Windows only
+            // takes file drops on the WebView2 windows that exist when it's built, and a hidden
+            // one doesn't have them yet.
+            let (w, h) = (280.0, 14.0);
+            let mut b = tauri::WebviewWindowBuilder::new(app, "notch", tauri::WebviewUrl::App("index.html".into()))
+                .title("Bun Connect notch")
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .focused(false)
+                .inner_size(w, h);
+            if let Ok(Some(m)) = app.primary_monitor() {
+                let s = m.scale_factor();
+                b = b.position(m.position().x as f64 / s + (m.size().width as f64 / s - w) / 2.0, m.position().y as f64 / s);
+            }
+            let _ = b.build();
+        }
+        _ => {}
+    }
+}
+
+/// PC: read the notch settings, or save new ones (the window opens or closes to match).
+/// Async: building a window from a sync command deadlocks on Windows.
+#[tauri::command]
+async fn notch(app: AppHandle, cfg: Option<NotchCfg>) -> R<NotchCfg> {
+    #[cfg(desktop)]
+    {
+        if let Some(c) = cfg {
+            let dir = DATA_DIR.get().ok_or("Not ready")?;
+            std::fs::write(dir.join(NOTCH), serde_json::to_vec(&c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            notch_window(&app, c.on);
+            let _ = app.emit("notch_cfg", &c);
+        }
+        Ok(notch_load())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (app, cfg);
+        Err("Only on the PC".into())
+    }
+}
+
+/// PC: size the calling window (logical px) and pin it to the top centre of the main screen.
+#[tauri::command]
+fn notch_fit(win: tauri::WebviewWindow, w: f64, h: f64) -> R<()> {
+    #[cfg(desktop)]
+    {
+        let e = |e: tauri::Error| e.to_string();
+        let m = win.primary_monitor().map_err(e)?.ok_or("No screen")?;
+        let s = m.scale_factor();
+        let (pw, ph) = ((w * s).round() as u32, (h * s).round() as u32);
+        win.set_size(tauri::PhysicalSize::new(pw, ph)).map_err(e)?;
+        win.set_position(tauri::PhysicalPosition::new(m.position().x + (m.size().width as i32 - pw as i32) / 2, m.position().y)).map_err(e)?;
+        if !win.is_visible().unwrap_or(true) {
+            win.show().map_err(e)?;
+        }
+        Ok(())
+    }
+    #[cfg(mobile)]
+    {
+        let _ = (win, w, h);
+        Err("Only on the PC".into())
+    }
+}
+
+/// Chat history (see chat.rs): the latest messages with each device.
+#[tauri::command]
+fn chat_recent(limit: u32) -> R<std::collections::HashMap<String, Vec<chat::Msg>>> {
+    chat::recent(limit)
+}
+
+/// A message sent from here: kept, and shown in every window.
+#[tauri::command]
+fn chat_add(peer: String, mut msg: chat::Msg) -> R<()> {
+    msg.id = Some(chat::add(&peer, &msg)?);
+    emit_ui(serde_json::json!({"type": "chat_me", "peer": peer, "msg": msg}));
+    Ok(())
+}
+
+#[tauri::command]
+fn chat_delete(id: i64) -> R<()> {
+    chat::delete(id)?;
+    emit_ui(serde_json::json!({"type": "chat_del", "id": id}));
+    Ok(())
+}
+
+/// PC: move received files to the Recycle Bin (only ones in the Bun Connect folder: a sent file
+/// is the user's own and stays where it is).
+#[tauri::command]
+fn trash_files(node: State<Node>, paths: Vec<String>) -> R<()> {
+    let base = node.download_dir().canonicalize().map_err(|e| e.to_string())?;
+    let mut list = Vec::new();
+    for p in &paths {
+        match std::path::Path::new(p).canonicalize() {
+            Ok(c) if c.starts_with(&base) && c != base => list.push(p.clone()),
+            Ok(_) => return Err("Only files in the Bun Connect folder can be deleted here".into()),
+            Err(_) => {} // already gone
+        }
+    }
+    if list.is_empty() {
+        return Ok(());
+    }
+    recycle(&list)
+}
+
+/// Windows: to the Recycle Bin, so a mistake can be undone there.
+#[cfg(windows)]
+fn recycle(list: &[String]) -> R<()> {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
+    // A list of paths, each ending in a nul, and one more nul at the end.
+    let from: Vec<u16> = list.iter().flat_map(|p| p.encode_utf16().chain([0])).chain([0]).collect();
+    let mut op = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: PCWSTR(from.as_ptr()),
+        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
+        ..Default::default()
+    };
+    let r = unsafe { SHFileOperationW(&mut op) };
+    if r != 0 || op.fAnyOperationsAborted.as_bool() {
+        return Err(format!("Could not move it to the Recycle Bin (error {r})"));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn recycle(_: &[String]) -> R<()> {
+    Err("Deleting files is only on the PC".into())
+}
+
+#[tauri::command]
+fn chat_clear(peer: String) -> R<()> {
+    chat::clear(&peer)?;
+    emit_ui(serde_json::json!({"type": "chat_del", "peer": peer}));
+    Ok(())
+}
+
+#[tauri::command]
+fn chat_import(all: std::collections::HashMap<String, Vec<chat::Msg>>) -> R<()> {
+    chat::import(all)
+}
+
+/// PC: bring the main window back, at one device's panel (or its chat) if `peer` is given.
+#[tauri::command]
+fn open_main(app: AppHandle, peer: Option<String>, chat: Option<bool>) {
+    #[cfg(desktop)]
+    show_main(&app);
+    if let Some(p) = peer {
+        emit_ui(serde_json::json!({"type": "open", "peer": p, "chat": chat.unwrap_or(false)}));
+    }
+    let _ = app;
 }
 
 /// PC: start with Windows (read, or set and read back).
@@ -866,7 +1123,7 @@ pub fn run() {
         .on_window_event(|w, e| {
             // PC: closing the window keeps Bun Connect running in the tray, so devices still reach it.
             #[cfg(desktop)]
-            if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+            if let (tauri::WindowEvent::CloseRequested { api, .. }, "main") = (e, w.label()) {
                 if KEEP_RUNNING.load(std::sync::atomic::Ordering::Relaxed) {
                     api.prevent_close();
                     let _ = w.hide();
@@ -879,11 +1136,21 @@ pub fn run() {
             let _ = (w, e);
         })
         .invoke_handler(tauri::generate_handler![
+            chat_recent,
+            chat_add,
+            chat_clear,
+            chat_import,
+            chat_delete,
+            trash_files,
+            drag_out,
+            clip_files,
             info,
             update,
             pair_code,
             pair_with,
             pair_with_code,
+            qr,
+            open_site,
             peers,
             forget,
             set_auto_accept,
@@ -923,7 +1190,10 @@ pub fn run() {
             set_mic_out,
             stop_streams,
             autostart,
-            keep_running
+            keep_running,
+            notch,
+            notch_fit,
+            open_main
         ])
         .build(tauri::generate_context!())
         .expect("error while running Bun Connect")
@@ -939,6 +1209,14 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(windows)]
+    #[test]
+    fn recycle_moves_a_file_away() {
+        let f = std::env::temp_dir().join(format!("bunc-recycle-test-{}.txt", std::process::id()));
+        std::fs::write(&f, "x").unwrap();
+        super::recycle(&[f.to_string_lossy().into_owned()]).unwrap();
+        assert!(!f.exists());
+    }
     #[test]
     fn names_from_content_uris() {
         use super::name_from_uri;

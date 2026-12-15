@@ -133,6 +133,51 @@ fn set_text(t: &str) -> R<()> {
     Ok(())
 }
 
+/// Put `t` in the focused app by pasting it (`ctrl_v` presses the keys), then put back what was on the
+/// clipboard. Typing it key by key isn't reliable: other apps' keyboard hooks (dictation, text
+/// expanders) drop or reorder injected keys. Kept out of clipboard history and clipboard sharing.
+#[cfg(windows)]
+pub fn paste(t: &str, ctrl_v: impl FnOnce() -> R<()>) -> R<()> {
+    use clipboard_win::raw;
+    // Handles to GDI objects, not memory: can't be copied (Windows rebuilds the bitmap from CF_DIB).
+    const HANDLES: &[u32] = &[2, 3, 9, 14, 0x80, 0x82, 0x83, 0x8E];
+    let mut own = OWN.lock().unwrap();
+    let saved: Vec<(u32, Vec<u8>)> = {
+        let _open = clipboard_win::Clipboard::new_attempts(10).map_err(|e| e.to_string())?;
+        let formats: Vec<u32> = raw::EnumFormats::new().filter(|f| !HANDLES.contains(f)).collect();
+        let saved = formats
+            .into_iter()
+            .filter_map(|f| {
+                let mut b = vec![];
+                raw::get_vec(f, &mut b).ok().map(|_| (f, b))
+            })
+            .collect();
+        raw::set_string(t).map_err(|e| e.to_string())?;
+        for (name, v) in [("ExcludeClipboardContentFromMonitorProcessing", &[][..]), ("CanIncludeInClipboardHistory", &[0; 4][..]), ("CanUploadToCloudClipboard", &[0; 4][..])] {
+            if let Some(f) = raw::register_format(name) {
+                let _ = raw::set_without_clear(f.get(), v);
+            }
+        }
+        saved
+    };
+    let ours = raw::seq_num().map_or(0, |n| n.get());
+    *own = ours;
+    let r = ctrl_v();
+    // The app reads the clipboard when it handles Ctrl+V, a little later.
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    // Unless something else was copied meanwhile.
+    if raw::seq_num().map_or(0, |n| n.get()) == ours {
+        if let Ok(_open) = clipboard_win::Clipboard::new_attempts(10) {
+            let _ = raw::empty();
+            for (f, b) in &saved {
+                let _ = raw::set_without_clear(*f, b);
+            }
+        }
+        *own = raw::seq_num().map_or(0, |n| n.get());
+    }
+    r
+}
+
 /// A picture as a bitmap (every app pastes that) plus PNG (keeps transparency).
 #[cfg(windows)]
 fn set_image(img: &[u8], mime: &str) -> R<()> {
@@ -214,6 +259,26 @@ fn set_image(_: &[u8], _: &str) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Pasting leaves the clipboard as it was (the user's own clipboard is put back after).
+    #[test]
+    #[cfg(windows)]
+    fn paste_puts_the_clipboard_back() {
+        let before: Option<String> = clipboard_win::get_clipboard_string().ok();
+        clipboard_win::set_clipboard_string("kept by the test").unwrap();
+        let mut seen = String::new();
+        paste("pasted by the test", || {
+            seen = clipboard_win::get_clipboard_string().unwrap();
+            Ok(())
+        })
+        .unwrap();
+        let after: String = clipboard_win::get_clipboard_string().unwrap();
+        if let Some(b) = before {
+            let _ = clipboard_win::set_clipboard_string(&b);
+        }
+        assert_eq!(seen, "pasted by the test");
+        assert_eq!(after, "kept by the test");
+    }
 
     #[test]
     #[cfg(not(target_os = "android"))]

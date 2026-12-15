@@ -20,6 +20,8 @@ type Props = {
   onSendFolder: (p: Peer) => void;
   onAnswer: (t: Transfer, accept: boolean) => void;
   onClearHistory: () => void;
+  /** Delete one entry (asks first; a received file can go to the Recycle Bin too). */
+  onDeleteHistory: (h: HistoryItem) => void;
 };
 
 const FILTERS = [
@@ -179,13 +181,13 @@ export function FilesView(props: Props) {
                   // Tap: the file itself (older history: the device's folder on the PC).
                   const open = h.state !== "done" ? null : h.path ? () => api.showFile(h.path!) : !mobile && h.incoming ? () => api.openDownloads(h.peer_name) : null;
                   return (
+                    <div key={`${h.job}-${h.at}`} className="group flex items-center first:rounded-t-2xl last:rounded-b-2xl hover:bg-muted/40">
                     <button
                       type="button"
-                      key={h.job}
                       disabled={!open}
                       title={open ? (mobile ? "Open" : "Show in folder") : undefined}
                       onClick={() => open?.().catch((e) => toast.error(errMsg(e)))}
-                      className="flex w-full items-center gap-3 px-3.5 py-3 text-left enabled:hover:bg-muted/40 first:rounded-t-2xl last:rounded-b-2xl"
+                      className="flex min-w-0 flex-1 items-center gap-3 py-3 pl-3.5 text-left"
                     >
                       <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl bg-muted", bad && "text-muted-foreground")}>
                         <Icon className="size-4" />
@@ -201,6 +203,17 @@ export function FilesView(props: Props) {
                       </div>
                       <span className="shrink-0 text-xs text-muted-foreground">{clock(h.at)}</span>
                     </button>
+                    <Button
+                      size="icon-sm"
+                      variant="ghost"
+                      className="reveal mx-1.5 shrink-0"
+                      onClick={() => props.onDeleteHistory(h)}
+                      aria-label={`Delete ${h.label} from the history`}
+                      title="Delete"
+                    >
+                      <Trash2 />
+                    </Button>
+                    </div>
                   );
                 })}
               </div>

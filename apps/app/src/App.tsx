@@ -75,6 +75,8 @@ import {
 } from "@/lib/api";
 import { backupOn, runBackup, setBackup } from "@/lib/backup";
 import { addHistory, loadHistory, saveHistory, type HistoryItem } from "@/lib/history";
+import { pastedFiles } from "@/lib/paste";
+import { askDelete } from "@/lib/delete";
 import { useTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
@@ -118,7 +120,7 @@ export function App() {
   const [webOpen, setWebOpen] = useState(false);
   const [bg, setBg] = useState<boolean | null>(null);
   const [pairAsks, setPairAsks] = useState<{ id: string; name: string; code: string }[]>([]);
-  const [chats, setChats] = useState<Record<string, ChatMsg[]>>(loadChats);
+  const [chats, setChats] = useState<Record<string, ChatMsg[]>>({});
   const [chat, setChat] = useState<string | null>(null);
   const [unread, setUnread] = useState<Record<string, number>>({});
   const [listening, setListening] = useState<string | null>(null);
@@ -181,15 +183,30 @@ export function App() {
         return setNotifs((l) => saveNotifs([n, ...l.filter((x) => x.key !== n.key)]));
       }
       if (payload.type === "phone_status") return setStatus((m) => ({ ...m, [payload.peer]: payload.status }));
+      if (payload.type === "open") {
+        setSettingsOpen(false); // what the notch opened must not be behind it
+        return payload.chat ? showChat.current(payload.peer) : (setSelected(payload.peer), setPanel("device"));
+      }
       if (payload.type === "pair_ask") {
         const { id, name, code } = payload;
         // The other device gives up after a minute; so do we.
         setTimeout(() => setPairAsks((l) => l.filter((a) => a.id !== id)), 60_000);
         return setPairAsks((l) => [...l.filter((a) => a.id !== id), { id, name, code }]);
       }
+      if (payload.type === "chat_del") {
+        const { id, peer } = payload;
+        return setChats((c) =>
+          peer ? removeChat(c, peer) : Object.fromEntries(Object.entries(c).map(([k, l]) => [k, l.filter((m) => m.id !== id)])),
+        );
+      }
+      if (payload.type === "chat_me") {
+        // Sent from here, the notch included: answered, so read.
+        setUnread((u) => ({ ...u, [payload.peer]: 0 }));
+        return setChats((c) => addMsg(c, payload.peer, payload.msg));
+      }
       if (payload.type === "chat") {
-        const { peer, text, files } = payload;
-        setChats((c) => addMsg(c, peer, { me: false, text, files, at: Date.now() }));
+        const { peer, text, files, at, id } = payload;
+        setChats((c) => addMsg(c, peer, { id, me: false, text, files, at: at ?? Date.now() }));
         if (chatRef.current !== peer) {
           setUnread((u) => ({ ...u, [peer]: (u[peer] ?? 0) + 1 }));
           const name = peersRef.current.find((p) => p.id === peer)?.name ?? "Message";
@@ -229,6 +246,12 @@ export function App() {
     return () => void un.then((f) => f());
   }, []);
 
+  useEffect(() => {
+    loadChats(undefined, true).then(setChats, (e) => toast.error(errMsg(e)));
+  }, []);
+  /** Keep a message sent from here (it then shows up through the `chat_me` event). */
+  const keepMine = (peer: string, m: ChatMsg) => void api.chatAdd(peer, m).catch((e) => toast.error(errMsg(e)));
+
   const sendTo = useCallback(async (peer: Peer, paths: string[] | string | null) => {
     const list = paths == null ? [] : Array.isArray(paths) ? paths : [paths];
     if (!list.length) return;
@@ -238,6 +261,18 @@ export function App() {
       toast.error(errMsg(e));
     }
   }, []);
+
+  // PC, a device's Files open: Ctrl+V sends what's pasted (a screenshot, files copied in Explorer).
+  const pasteTo = !mobile && panel === "files" ? (peers.find((p) => p.id === selected) ?? peers[0]) : undefined; // the device shown
+  useEffect(() => {
+    if (!pasteTo?.online) return;
+    const onPaste = (e: ClipboardEvent) => {
+      if ((e.target as Element | null)?.closest?.("input, textarea")) return; // typing somewhere
+      pastedFiles(e)?.then((p) => sendTo(pasteTo, p), (err) => toast.error(errMsg(err)));
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [pasteTo, sendTo]);
 
   // Desktop: drop files onto a device (or anywhere, if only one device is connected).
   useEffect(() => {
@@ -402,13 +437,15 @@ export function App() {
   /** Chat: send files and show them in the conversation. */
   async function attachTo(p: Peer) {
     const picked = await open({ multiple: true });
-    const list = picked == null ? [] : Array.isArray(picked) ? picked : [picked];
+    await attachPaths(p, picked == null ? [] : Array.isArray(picked) ? picked : [picked]);
+  }
+  async function attachPaths(p: Peer, list: string[]) {
     if (!list.length) return;
     try {
       const files = await api.itemNames(list);
       await api.send(p.id, list);
       await api.extRequest(p.id, { op: "chat", text: "", files });
-      setChats((c) => addMsg(c, p.id, { me: true, text: "", files, path: list.length === 1 ? list[0] : undefined, at: Date.now() }));
+      keepMine(p.id, { me: true, text: "", files, path: list.length === 1 ? list[0] : undefined, at: Date.now() });
     } catch (e) {
       toast.error(errMsg(e));
     }
@@ -519,9 +556,40 @@ export function App() {
     }
   }
 
+  /** One chat message; a received file can go to the Recycle Bin with it (PC). */
+  async function deleteMsg(p: Peer, m: ChatMsg) {
+    if (m.id == null) return;
+    const dir = fileDir(p);
+    const files = !mobile && !m.me && dir && m.files?.length ? m.files.map((f) => `${dir}/${f}`) : [];
+    const how = await askDelete("message", "chat", files);
+    if (!how) return;
+    try {
+      if (how === "file") await api.trashFiles(files);
+      await api.chatDelete(m.id); // shows up as `chat_del`
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }
+  /** One file history entry; a received file can go to the Recycle Bin with it (PC). */
+  async function deleteHistory(h: HistoryItem) {
+    const files = !mobile && h.incoming && h.state === "done" && h.path ? [h.path] : [];
+    const how = await askDelete("entry", "history", files);
+    if (!how) return;
+    try {
+      if (how === "file") await api.trashFiles(files);
+      setHistory((l) => saveHistory(l.filter((x) => x !== h)));
+    } catch (e) {
+      toast.error(errMsg(e));
+    }
+  }
+
   async function clearChat(p: Peer) {
     if (await ask(`Delete this chat with ${p.name}? This only clears it on this device.`, { kind: "warning" })) {
-      setChats((c) => removeChat(c, p.id));
+      try {
+        await api.chatClear(p.id); // shows up as `chat_del`
+      } catch (e) {
+        toast.error(errMsg(e));
+      }
       setChat(null);
     }
   }
@@ -651,6 +719,7 @@ export function App() {
                     onSendFolder={pickFolder}
                     onAnswer={(t, accept) => answer(t, accept)}
                     onClearHistory={sendHistoryClear}
+                    onDeleteHistory={deleteHistory}
                   />
                 </div>
               ) : panel === "chat" ? (
@@ -658,10 +727,12 @@ export function App() {
                   <Conversation
                     peer={sel}
                     msgs={chats[sel.id] ?? []}
-                    onSent={(text) => setChats((c) => addMsg(c, sel.id, { me: true, text, at: Date.now() }))}
+                    onSent={(text) => keepMine(sel.id, { me: true, text, at: Date.now() })}
                     onAttach={() => attachTo(sel)}
+                    onPasteFiles={(paths) => attachPaths(sel, paths)}
                     fileDir={fileDir(sel) ?? undefined}
                     onClear={() => clearChat(sel)}
+                    onDelete={(m) => deleteMsg(sel, m)}
                     onBack={() => setPanel("device")}
                   />
                 </div>
@@ -925,6 +996,7 @@ export function App() {
           onSendFolder={pickFolder}
           onAnswer={(t, accept) => answer(t, accept)}
           onClearHistory={sendHistoryClear}
+          onDeleteHistory={deleteHistory}
           onBack={() => setFilesFor(null)}
         />
       )}
@@ -932,10 +1004,12 @@ export function App() {
         <PhoneConversation
           peer={chatPeer}
           msgs={chats[chatPeer.id] ?? []}
-          onSent={(text) => setChats((c) => addMsg(c, chatPeer.id, { me: true, text, at: Date.now() }))}
+          onSent={(text) => keepMine(chatPeer.id, { me: true, text, at: Date.now() })}
           onAttach={() => attachTo(chatPeer)}
+          onPasteFiles={(paths) => attachPaths(chatPeer, paths)}
           fileDir={fileDir(chatPeer) ?? undefined}
           onClear={() => clearChat(chatPeer)}
+          onDelete={(m) => deleteMsg(chatPeer, m)}
           onBack={() => setChat(null)}
         />
       )}

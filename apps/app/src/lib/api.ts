@@ -52,7 +52,7 @@ export type PhoneStatus = { battery: number; charging: boolean; storage_free: nu
 export type NotifMode = "silent" | "hide";
 export type Nearby = { id: string; name: string; platform: string; addr: string; paired: boolean };
 /** `files`: names of files sent along (they travel as a normal transfer); `path`: a local copy to preview. */
-export type ChatMsg = { me: boolean; text: string; at: number; files?: string[]; path?: string };
+export type ChatMsg = { id?: number; me: boolean; text: string; at: number; files?: string[]; path?: string };
 export type Stream = "listen" | "mic";
 export type BuncEvent =
   | { type: "peers"; peers: Peer[] }
@@ -62,14 +62,24 @@ export type BuncEvent =
   | { type: "share" }
   | { type: "send_pick" }
   | { type: "pair_ask"; id: string; name: string; platform: string; code: string }
-  | { type: "chat"; peer: string; text: string; files?: string[] }
+  | { type: "chat"; peer: string; text: string; files?: string[]; at?: number; id?: number }
+  | { type: "chat_del"; id?: number; peer?: string }
+  | { type: "chat_me"; peer: string; msg: ChatMsg }
   | { type: "stream"; what: Stream; peer: string; on: boolean; err?: string | null }
   | { type: "cam"; peer: string; d: string | null }
-  | { type: "phone_status"; peer: string; status: PhoneStatus };
+  | { type: "phone_status"; peer: string; status: PhoneStatus }
+  /** PC: the notch asked the main window to show this device. */
+  | { type: "open"; peer: string; chat?: boolean };
+/** PC: the notch at the top of the screen. `always`: the pill stays (else a thin line until pointed at);
+ * `pop`: news slides out for a few seconds while it's hidden. */
+export type NotchCfg = { on: boolean; always: boolean; pop: boolean };
 
 export const api = {
   info: () => invoke<Info>("info"),
   pairCode: () => invoke<{ uri: string; svg: string; code: string }>("pair_code"),
+  qr: (text: string) => invoke<string>("qr", { text }),
+  /** Opens the website (at #section) in the browser. */
+  openSite: (section?: string) => invoke<void>("open_site", { section }),
   /** Pair from a scanned QR (bunc://pair?...). */
   pairWith: (code: string) => invoke<Peer>("pair_with", { code }),
   /** Pair by typing the 6-digit code another device shows. */
@@ -98,10 +108,14 @@ export const api = {
   openFile: (path: string) => invoke<void>("open_file", { path }),
   /** PC: File Explorer with the file selected. Phone: open it. */
   showFile: (path: string) => invoke<void>("show_file", { path }),
+  /** PC: drag files out into another app; resolves once dropped or cancelled. */
+  dragOut: (paths: string[]) => invoke<void>("drag_out", { paths }),
   /** Real names of picked files (Android pickers give content:// links). */
   itemNames: (paths: string[]) => invoke<string[]>("item_names", { paths }),
   /** Write a file we made (a scanned PDF) and get its path, to send it. */
   saveTemp: (name: string, data: string) => invoke<string>("save_temp", { name, data }),
+  /** PC: paths of the files copied in File Explorer, if that's what's on the clipboard. */
+  clipFiles: () => invoke<string[]>("clip_files"),
   /** PC: files picked with "Send with Bun Connect" in Explorer. */
   takeSendPick: () => invoke<string[]>("take_send_pick"),
   /** PC: the Explorer right-click entry. Leave `on` out to read it. */
@@ -135,6 +149,22 @@ export const api = {
   autostart: (on?: boolean) => invoke<boolean>("autostart", { on }),
   /** PC: keep running in the tray when the window closes. Leave `on` out to read it. */
   keepRunning: (on?: boolean) => invoke<boolean>("keep_running", { on }),
+  /** PC: notch settings; saving opens or closes its window. Leave `cfg` out to read them. */
+  notch: (cfg?: NotchCfg) => invoke<NotchCfg>("notch", { cfg }),
+  /** PC, notch window: size it (logical px) at the top centre of the screen. */
+  notchFit: (w: number, h: number) => invoke<void>("notch_fit", { w, h }),
+  /** PC: bring the main window back, at `peer`'s panel (or its chat) if given. */
+  openMain: (peer?: string, chat?: boolean) => invoke<void>("open_main", { peer, chat }),
+  /** Chat history, kept by the core (chats.db). */
+  chatRecent: (limit: number) => invoke<Record<string, ChatMsg[]>>("chat_recent", { limit }),
+  /** Keep a message sent from here; every window gets it as a `chat_me` event. */
+  chatAdd: (peer: string, msg: ChatMsg) => invoke<void>("chat_add", { peer, msg }),
+  chatClear: (peer: string) => invoke<void>("chat_clear", { peer }),
+  /** Delete one message; every window gets a `chat_del` event. */
+  chatDelete: (id: number) => invoke<void>("chat_delete", { id }),
+  /** PC: move received files (in the Bun Connect folder) to the Recycle Bin. */
+  trashFiles: (paths: string[]) => invoke<void>("trash_files", { paths }),
+  chatImport: (all: Record<string, ChatMsg[]>) => invoke<void>("chat_import", { all }),
 };
 
 /** Bytes as base64, in slices (String.fromCharCode takes limited arguments). */

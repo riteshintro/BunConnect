@@ -30,6 +30,8 @@
     <!-- App names for mirrored notifications and media -->
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /></intent>
+        <!-- Voice typing: Android 11+ hides the speech recognizer without this -->
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
     </queries>
 
     <!-- AndroidTV support -->

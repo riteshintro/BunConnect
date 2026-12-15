@@ -27,7 +27,7 @@ All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect
 by itself while the PC isn't in use (or tap **Restart** when it offers). The phone app asks first:
 tap **Install**, then **Update** on Android's screen (the first time, allow Bun Connect to install
 apps). Turn it off in Settings → **Update automatically**; the update check is the only time Bun
-Connect uses the internet.
+Connect uses the internet (plus Voice typing, which uses the phone's speech recognition or Gemini).
 
 Roadmap and design notes: [PLAN.md](PLAN.md).
 
@@ -97,6 +97,11 @@ Roadmap and design notes: [PLAN.md](PLAN.md).
   Plain HTTP on the LAN, guarded by a random link, and only while the dialog is open.
 - **Scan to PC**: Remote → Scan reads a barcode or QR code and types it into the active PC window,
   optionally pressing Enter; can keep scanning.
+- **Voice typing**: Remote → Voice. Tap and speak: each sentence is typed into the active PC window
+  when you pause, using the phone's own speech recognition (free, no key; Android's Google service,
+  offline where the phone has the language downloaded). Optional: add a free Gemini API key
+  (aistudio.google.com/apikey, kept on the phone) and Gemini turns the whole recording into clean
+  text instead (punctuation, no "um"s, your own corrections applied); recordings then go to Google.
 - **Chat**: quick text, pictures and files between paired devices, kept per device, with picture
   previews and a notification when the app is in the background.
 - **Print (phone -> PC printer)**: turn on "Bun Connect" in Android's print services once, then

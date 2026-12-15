@@ -176,7 +176,7 @@ fn peer_name(f: &Feat, peer: &str) -> String {
     f.node.peers().into_iter().find(|p| p.id == peer).map(|p| p.name).unwrap_or_else(|| "Paired device".into())
 }
 
-/// Quick text between paired devices. The UI keeps the history.
+/// Quick text between paired devices, kept in the chat history (chat.rs).
 /// A message may carry the names of files sent along with it (they come as a normal transfer).
 fn on_chat(f: &Feat, peer: &str, v: &Value) -> R<Value> {
     let text = v["text"].as_str().unwrap_or("");
@@ -184,7 +184,10 @@ fn on_chat(f: &Feat, peer: &str, v: &Value) -> R<Value> {
     if (text.trim().is_empty() && files.is_empty()) || text.chars().count() > 100_000 {
         return Err("Message is empty or too long".into());
     }
-    f.emit(json!({"type": "chat", "peer": peer, "text": text, "files": files}));
+    let at = crate::chat::now();
+    let msg = crate::chat::Msg { id: None, me: false, text: text.into(), at, files: Some(files.clone()), path: None };
+    let id = crate::chat::add(peer, &msg).map_err(|e| eprintln!("chat history: {e}")).ok();
+    f.emit(json!({"type": "chat", "peer": peer, "text": text, "files": files, "at": at, "id": id}));
     let body = match (text.is_empty(), files.len()) {
         (false, _) => text.to_string(),
         (true, 1) => format!("Sent you {}", files[0]),
@@ -624,6 +627,22 @@ fn input(f: &Feat, op: &str, v: &Value) -> R<Value> {
         Some("up") => Direction::Release,
         _ => Direction::Click,
     };
+    // Whole phrases (voice typing, scanned codes) are pasted: see clip::paste.
+    #[cfg(windows)]
+    if op == "text" && v["paste"].as_bool() == Some(true) {
+        let s = v["s"].as_str().unwrap_or("");
+        return crate::clip::paste(s, || {
+            use enigo::Key;
+            let gap = || std::thread::sleep(std::time::Duration::from_millis(25));
+            let r = e.key(Key::Control, Direction::Press);
+            gap();
+            let r = r.and_then(|_| e.key(Key::Other(0x56), Direction::Click)); // V, whatever the layout
+            gap();
+            let _ = e.key(Key::Control, Direction::Release); // always release
+            r.map_err(|e| e.to_string())
+        })
+        .map(|_| Value::Null);
+    }
     let r = match op {
         "mv" => e.move_mouse(n("x"), n("y"), Coordinate::Rel),
         "scroll" => e.scroll(n("y"), Axis::Vertical).and_then(|_| match n("x") {

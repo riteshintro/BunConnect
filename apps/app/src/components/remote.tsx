@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Camera, LayoutGrid, Keyboard, MousePointer2, Music, Pencil, Plus, Presentation, ScanLine, Trash2 } from "lucide-react";
+import { ArrowLeft, AudioLines, Camera, LayoutGrid, Keyboard, MousePointer2, Music, Pencil, Plus, Presentation, ScanLine, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { MediaPanel } from "@/components/media-panel";
-import { CamMic, Scan } from "@/components/phone-tools";
+import { CamMic, Scan, Voice } from "@/components/phone-tools";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ type Call = (v: object) => Promise<unknown>;
 const TABS = [
   { id: "pad", label: "Mouse", icon: MousePointer2 },
   { id: "keys", label: "Keys", icon: Keyboard },
+  { id: "voice", label: "Voice", icon: AudioLines },
   { id: "media", label: "Media", icon: Music },
   { id: "present", label: "Slides", icon: Presentation },
   { id: "deck", label: "Deck", icon: LayoutGrid },
@@ -66,6 +67,8 @@ export function Remote({ peer, initial, onClose }: { peer: Peer; initial?: Tab; 
           <Touchpad send={send} />
         ) : tab === "keys" ? (
           <Keys send={send} />
+        ) : tab === "voice" ? (
+          <Voice send={send} />
         ) : tab === "media" ? (
           <div className="m-auto w-full max-w-xs">
             <MediaPanel peer={peer.id} />
@@ -81,7 +84,7 @@ export function Remote({ peer, initial, onClose }: { peer: Peer; initial?: Tab; 
         )}
       </div>
 
-      <nav className="grid grid-cols-7 border-t">
+      <nav className="grid grid-cols-8 border-t">
         {TABS.map((t) => (
           <button
             key={t.id}

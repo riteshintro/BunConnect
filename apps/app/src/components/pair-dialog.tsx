@@ -9,6 +9,8 @@ import { api, errMsg, isPhone, type Nearby, type Peer } from "@/lib/api";
 import { scanCode } from "@/lib/scan";
 import { cn } from "@/lib/utils";
 
+const APK_URL = "https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android.apk";
+
 type Props = { open: boolean; onOpenChange: (open: boolean) => void; mobile: boolean; peers: Peer[] };
 
 export function PairDialog({ open, onOpenChange, mobile, peers }: Props) {
@@ -19,6 +21,7 @@ export function PairDialog({ open, onOpenChange, mobile, peers }: Props) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [apkQr, setApkQr] = useState("");
   const known = useRef(new Set<string>());
 
   // Fresh one-time code on open; renewed before the 3-minute expiry.
@@ -36,6 +39,11 @@ export function PairDialog({ open, onOpenChange, mobile, peers }: Props) {
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // PC: QR for the Android app's download, for phones that don't have it yet.
+  useEffect(() => {
+    if (open && !mobile && !apkQr) api.qr(APK_URL).then(setApkQr, () => {});
+  }, [open, mobile, apkQr]);
 
   // Phone: stop being visible over Wi-Fi Direct once closed, unless a device connected over it.
   useEffect(() => {
@@ -170,6 +178,17 @@ export function PairDialog({ open, onOpenChange, mobile, peers }: Props) {
               <Button variant="link" size="sm" className="self-center text-muted-foreground" onClick={() => setMode("net")}>
                 No shared Wi-Fi?
               </Button>
+              {!mobile && apkQr && (
+                <details open={peers.length === 0} className="text-center text-xs text-muted-foreground">
+                  <summary className="cursor-pointer select-none">Phone doesn't have Bun Connect yet?</summary>
+                  <img
+                    src={`data:image/svg+xml;utf8,${encodeURIComponent(apkQr)}`}
+                    alt="QR code to download the Android app"
+                    className="mx-auto mt-2 size-36 rounded-lg bg-white p-2"
+                  />
+                  <p className="mt-1">Scan with the phone camera to download the Android app (needs internet once).</p>
+                </details>
+              )}
             </div>
           )
         ) : mode === "net" ? (

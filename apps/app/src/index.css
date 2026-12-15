@@ -86,11 +86,51 @@
   padding-right: max(1rem, env(safe-area-inset-right));
 }
 
+/* The notch window: see-through around its black tab. */
+html.notch,
+html.notch body {
+  background: transparent;
+  overflow: hidden;
+}
+
+/* The notch grows out of the small pill and shrinks back into it, its contents fading in after. */
+@keyframes notch-grow {
+  from { clip-path: inset(0 calc(50% - 110px) calc(100% - 34px) round 0 0 18px 18px); }
+  to { clip-path: inset(0 0 0 0 round 0 0 28px 28px); }
+}
+@keyframes notch-shrink {
+  from { clip-path: inset(0 0 0 0 round 0 0 28px 28px); }
+  to { clip-path: inset(0 calc(50% - 110px) calc(100% - 34px) round 0 0 18px 18px); }
+}
+@keyframes notch-show { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes notch-hide { to { opacity: 0; } }
+.notch-in { animation: notch-grow 320ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+.notch-in > * { animation: notch-show 200ms 110ms ease-out both; }
+.notch-out { animation: notch-shrink 200ms cubic-bezier(0.5, 0, 0.75, 0) both; }
+.notch-out > * { animation: notch-hide 100ms ease-in both; }
+@media (prefers-reduced-motion: reduce) {
+  .notch-in, .notch-in > *, .notch-out, .notch-out > * { animation: none; }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
   body {
     @apply bg-background text-foreground antialiased;
+  }
+}
+
+/* Row actions (copy, delete): with a mouse they show when pointing at the row (or when focused
+   with the keyboard); on a touch screen always. */
+@media (hover: hover) {
+  .reveal {
+    opacity: 0;
+    transition: opacity 120ms;
+  }
+  .group:hover .reveal,
+  .reveal:focus-within,
+  .reveal:focus-visible {
+    opacity: 1;
   }
 }

@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { api, errMsg, type Info, type NotifMode } from "@/lib/api";
+import { api, errMsg, type Info, type NotchCfg, type NotifMode } from "@/lib/api";
 import { setTheme, useTheme, type Theme } from "@/lib/theme";
 import { AUTO_UPDATE, autoUpdate, offerUpdate } from "@/lib/update";
 import { cn, phoneFull } from "@/lib/utils";
@@ -25,9 +25,9 @@ type Props = {
   onClose: () => void;
 };
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function Group({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <section className="flex flex-col gap-2">
+    <section className={cn("flex flex-col gap-2", className)}>
       <SectionLabel>{title}</SectionLabel>
       <div className="divide-y rounded-2xl border bg-card">{children}</div>
     </section>
@@ -88,6 +88,8 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
   const [auto, setAuto] = useState<boolean | null>(null);
   const [explorer, setExplorer] = useState<boolean | null>(null);
   const [batteryFree, setBatteryFree] = useState<boolean | null>(null);
+  const [notch, setNotch] = useState<NotchCfg | null>(null);
+  const saveNotch = (c: Partial<NotchCfg>) => notch && api.notch({ ...notch, ...c }).then(setNotch, (e) => toast.error(errMsg(e)));
   useEffect(() => {
     if (mobile) {
       const load = () => api.android<{ battery_free: boolean }>({ op: "status" }).then((s) => setBatteryFree(s.battery_free), () => {});
@@ -98,6 +100,7 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
     api.keepRunning().then(setKeep, () => {});
     api.autostart().then(setAuto, () => {});
     api.explorerMenu().then(setExplorer, () => {});
+    api.notch().then(setNotch, () => {});
   }, [mobile]);
   const pcSwitch = (call: (on: boolean) => Promise<boolean>, set: (v: boolean) => void) => (on: boolean) =>
     call(on).then(set, (e) => toast.error(errMsg(e)));
@@ -129,12 +132,61 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
     onModes(await api.notifModes());
   }
 
+  // PC: in the left column. Phone: last in the list.
+  const about = (
+        <Group title="About" className={cn(mobile && "order-last")}>
+          <Row title="Bun Connect" sub={ver ? `Version ${ver}` : undefined}>
+            <Button size="sm" variant="outline" disabled={checking} onClick={checkNow}>
+              <RefreshCw className={cn("size-4", checking && "animate-spin")} />
+              Check for updates
+            </Button>
+          </Row>
+          <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+            <span className="flex-1">
+              <span className="block text-sm font-medium">Update automatically</span>
+              <span className="block text-xs text-muted-foreground">
+                {autoUp
+                  ? mobile
+                    ? "Checks GitHub for new versions and asks before installing."
+                    : "Checks GitHub for new versions and installs them while the PC isn't in use."
+                  : "Off: never checks. Use Check for updates."}
+              </span>
+            </span>
+            <Switch
+              checked={autoUp}
+              onCheckedChange={(on) => (localStorage.setItem(AUTO_UPDATE, on ? "1" : "0"), setAutoUp(on))}
+            />
+          </label>
+          <Row title="Website and guide" sub="How to install, pair and use each feature">
+            <span className="flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => api.openSite("install").catch((e) => toast.error(errMsg(e)))}>
+                Guide
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => api.openSite().catch((e) => toast.error(errMsg(e)))}>
+                Website
+              </Button>
+            </span>
+          </Row>
+          <Row
+            title="Device ID"
+            sub={<span className="font-mono">{info?.id.slice(0, 16).match(/.{4}/g)?.join(" ")}</span>}
+          />
+          <p className="px-4 py-2.5 text-xs text-muted-foreground">
+            Works on your Wi-Fi only. No account, no cloud, nothing leaves your network. The only internet use is the update check.
+          </p>
+        </Group>
+  );
+
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className={cn("flex max-h-[85svh] flex-col gap-5 overflow-y-auto sm:max-w-lg", phoneFull)}>
+      <DialogContent className={cn("flex max-h-[85svh] flex-col gap-5 overflow-y-auto", mobile ? "sm:max-w-lg" : "sm:max-w-4xl", phoneFull)}>
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
         </DialogHeader>
+
+        {/* PC: two columns. Phone: one list (the wrappers step aside with `contents`). */}
+        <div className={mobile ? "contents" : "grid grid-cols-2 items-start gap-6"}>
+        <div className={mobile ? "contents" : "flex min-w-0 flex-col gap-5"}>
 
         <Group title="Appearance">
           <div className="p-2">
@@ -208,6 +260,9 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
           )}
         </Group>
 
+        {about}
+        </div>
+        <div className={mobile ? "contents" : "flex min-w-0 flex-col gap-5"}>
         {mobile ? (
           <Group title="Phone">
             {bg !== null && (
@@ -281,6 +336,53 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
               </label>
             )}
           </Group>
+          {notch && (
+            <Group title="Top notch">
+              <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+                <span className="flex-1">
+                  <span className="block text-sm font-medium">Show the notch</span>
+                  <span className="block text-xs text-muted-foreground">
+                    A small tab at the top of the screen with your phone's news and shortcuts. Drop files on it to send them.
+                  </span>
+                </span>
+                <Switch checked={notch.on} onCheckedChange={(on) => saveNotch({ on })} />
+              </label>
+              {notch.on && (
+                <>
+                  <Row title="Visibility" sub={notch.always ? "The small pill stays on screen." : "Only a thin line shows until you point at it."}>
+                    <div role="radiogroup" aria-label="Notch visibility" className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+                      {(
+                        [
+                          [false, "On hover"],
+                          [true, "Always"],
+                        ] as const
+                      ).map(([always, label]) => (
+                        <button
+                          key={label}
+                          role="radio"
+                          aria-checked={notch.always === always}
+                          onClick={() => saveNotch({ always })}
+                          className={cn(
+                            "h-8 rounded-lg px-3 text-sm font-medium text-muted-foreground transition-colors",
+                            notch.always === always && "bg-background text-foreground shadow-sm",
+                          )}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </Row>
+                  <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+                    <span className="flex-1">
+                      <span className="block text-sm font-medium">Pop out for news</span>
+                      <span className="block text-xs text-muted-foreground">Notifications and transfers show for a few seconds, even when hidden.</span>
+                    </span>
+                    <Switch checked={notch.pop} onCheckedChange={(pop) => saveNotch({ pop })} />
+                  </label>
+                </>
+              )}
+            </Group>
+          )}
           <Group title="Phone on this PC">
             <Row title="Phone mic plays on" sub='For calls, install VB-Cable and pick "CABLE Input".'>
               <MicOutSelect />
@@ -308,37 +410,8 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
           </>
         )}
 
-        <Group title="About">
-          <Row title="Bun Connect" sub={ver ? `Version ${ver}` : undefined}>
-            <Button size="sm" variant="outline" disabled={checking} onClick={checkNow}>
-              <RefreshCw className={cn("size-4", checking && "animate-spin")} />
-              Check for updates
-            </Button>
-          </Row>
-          <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">
-            <span className="flex-1">
-              <span className="block text-sm font-medium">Update automatically</span>
-              <span className="block text-xs text-muted-foreground">
-                {autoUp
-                  ? mobile
-                    ? "Checks GitHub for new versions and asks before installing."
-                    : "Checks GitHub for new versions and installs them while the PC isn't in use."
-                  : "Off: never checks. Use Check for updates."}
-              </span>
-            </span>
-            <Switch
-              checked={autoUp}
-              onCheckedChange={(on) => (localStorage.setItem(AUTO_UPDATE, on ? "1" : "0"), setAutoUp(on))}
-            />
-          </label>
-          <Row
-            title="Device ID"
-            sub={<span className="font-mono">{info?.id.slice(0, 16).match(/.{4}/g)?.join(" ")}</span>}
-          />
-          <p className="px-4 py-2.5 text-xs text-muted-foreground">
-            Works on your Wi-Fi only. No account, no cloud, nothing leaves your network. The only internet use is the update check.
-          </p>
-        </Group>
+        </div>
+        </div>
       </DialogContent>
     </Dialog>
   );
