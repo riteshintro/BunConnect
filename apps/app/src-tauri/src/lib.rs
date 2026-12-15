@@ -6,6 +6,8 @@ mod clip;
 mod features;
 mod chat;
 #[cfg(windows)]
+mod store;
+#[cfg(windows)]
 mod winmedia;
 #[cfg(windows)]
 mod wifi;
@@ -708,6 +710,9 @@ fn explorer_menu_on() -> bool {
 async fn explorer_menu(on: Option<bool>) -> R<bool> {
     #[cfg(windows)]
     {
+        if store::packaged() {
+            return Err("Not in the Microsoft Store version".into()); // its registry writes stay private
+        }
         if let Some(on) = on {
             explorer_menu_set(on)?;
         }
@@ -770,7 +775,12 @@ fn desktop_setup(app: &tauri::App, data_dir: &std::path::Path) -> tauri::Result<
     }
     // Windows' startup entry and Explorer menu belong to the installed app: a test copy (its own
     // BUNC_DATA_DIR) or a debug build would point them at itself.
-    let integrate = std::env::var_os("BUNC_DATA_DIR").is_none() && !cfg!(debug_assertions);
+    // The Store copy has its own: a startup task in its manifest, and no Explorer menu.
+    #[cfg(windows)]
+    let store = store::packaged();
+    #[cfg(not(windows))]
+    let store = false;
+    let integrate = std::env::var_os("BUNC_DATA_DIR").is_none() && !cfg!(debug_assertions) && !store;
     // Devices should find the PC after a restart too: start with Windows unless the user said no,
     // and keep the entry pointing at this copy of the app.
     let marker = data_dir.join("autostart-chosen");
@@ -795,7 +805,7 @@ fn desktop_setup(app: &tauri::App, data_dir: &std::path::Path) -> tauri::Result<
     let show_once = std::fs::remove_file(data_dir.join(SHOW_ONCE)).is_ok();
     if args.iter().any(|a| a == SEND) {
         send_pick(app.handle(), &args);
-    } else if show_once || !args.iter().any(|a| a == HIDDEN) {
+    } else if show_once || !(args.iter().any(|a| a == HIDDEN) || at_signin()) {
         show_main(app.handle());
     }
     Ok(())
@@ -1025,9 +1035,22 @@ fn open_main(app: AppHandle, peer: Option<String>, chat: Option<bool>) {
     let _ = app;
 }
 
+/// Started by the Store copy's startup task at sign-in (the installer's entry passes --hidden).
+#[cfg(desktop)]
+fn at_signin() -> bool {
+    #[cfg(windows)]
+    return store::packaged() && store::started_at_signin();
+    #[cfg(not(windows))]
+    false
+}
+
 /// PC: start with Windows (read, or set and read back).
 #[tauri::command]
 fn autostart(app: AppHandle, on: Option<bool>) -> R<bool> {
+    #[cfg(windows)]
+    if store::packaged() {
+        return store::autostart(on);
+    }
     #[cfg(desktop)]
     {
         use tauri_plugin_autostart::ManagerExt;
@@ -1047,6 +1070,15 @@ fn autostart(app: AppHandle, on: Option<bool>) -> R<bool> {
 /// Updates from GitHub Releases. "check": is there a newer version? The PC also downloads it and
 /// checks its signature. Returns {version, notes} or null. "install": the PC installs it and
 /// restarts; the phone downloads the APK and opens Android's installer.
+/// The Microsoft Store copy: updates come from the Store, so the UI hides its own.
+#[tauri::command]
+fn from_store() -> bool {
+    #[cfg(windows)]
+    return store::packaged();
+    #[cfg(not(windows))]
+    false
+}
+
 #[tauri::command]
 async fn update(app: AppHandle, step: String) -> R<Option<Value>> {
     #[cfg(desktop)]
@@ -1064,6 +1096,10 @@ async fn update(app: AppHandle, step: String) -> R<Option<Value>> {
             }
             u.install(bytes).map_err(e)?; // Windows: starts the installer and quits
             app.restart();
+        }
+        #[cfg(windows)]
+        if store::packaged() {
+            return Ok(None); // the Store installs updates
         }
         let mut b = app.updater_builder();
         if std::env::var_os("BUNC_UPDATE_TEST").is_some() {
@@ -1146,6 +1182,7 @@ pub fn run() {
             clip_files,
             info,
             update,
+            from_store,
             pair_code,
             pair_with,
             pair_with_code,

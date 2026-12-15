@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Template: scripts/build-msix.ps1 fills the {{...}} values from msix/store.json. Store ID 9MT9DTJ8X4VL. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap desktop desktop2 rescap">
+  <Identity Name="{{IdentityName}}" Publisher="{{Publisher}}" Version="{{Version}}" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>{{DisplayName}}</DisplayName>
+    <PublisherDisplayName>{{PublisherDisplayName}}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <!-- Windows 10 1809 or later. WebView2 ships with Windows 11 and nearly every Windows 10 PC. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="{{Executable}}" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="{{ShortName}}"
+        Description="{{Description}}"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- Start with Windows (Settings → Apps → Startup). src/store.rs turns it on and off. -->
+        <desktop:Extension Category="windows.startupTask" Executable="{{Executable}}" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="BunConnectStartup" Enabled="true" DisplayName="{{ShortName}}" />
+        </desktop:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Extensions>
+    <!-- Devices on the same network reach this PC here: transfers and remote (TCP), finding it (UDP). -->
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="{{Executable}}">
+        <desktop2:Rule Direction="in" IPProtocol="TCP" Profile="all" LocalPortMin="47800" LocalPortMax="47800" />
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" LocalPortMin="29483" LocalPortMax="29483" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
+  <Capabilities>
+    <!-- A classic desktop (Win32) app needs this; Partner Center asks for a one-line reason. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

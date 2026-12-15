@@ -73,6 +73,8 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
   const [name, setName] = useState(info?.name ?? "");
   const [ver, setVer] = useState("");
   useEffect(() => void getVersion().then(setVer, () => {}), []);
+  const [store, setStore] = useState(false);
+  useEffect(() => void api.fromStore().then(setStore, () => {}), []);
   const [autoUp, setAutoUp] = useState(autoUpdate);
   const [checking, setChecking] = useState(false);
   const checkNow = () => {
@@ -135,13 +137,13 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
   // PC: in the left column. Phone: last in the list.
   const about = (
         <Group title="About" className={cn(mobile && "order-last")}>
-          <Row title="Bun Connect" sub={ver ? `Version ${ver}` : undefined}>
-            <Button size="sm" variant="outline" disabled={checking} onClick={checkNow}>
+          <Row title="Bun Connect" sub={ver ? `Version ${ver}${store ? " · Microsoft Store" : ""}` : undefined}>
+            {!store && <Button size="sm" variant="outline" disabled={checking} onClick={checkNow}>
               <RefreshCw className={cn("size-4", checking && "animate-spin")} />
               Check for updates
-            </Button>
+            </Button>}
           </Row>
-          <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+          {!store && <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">
             <span className="flex-1">
               <span className="block text-sm font-medium">Update automatically</span>
               <span className="block text-xs text-muted-foreground">
@@ -156,7 +158,7 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
               checked={autoUp}
               onCheckedChange={(on) => (localStorage.setItem(AUTO_UPDATE, on ? "1" : "0"), setAutoUp(on))}
             />
-          </label>
+          </label>}
           <Row title="Website and guide" sub="How to install, pair and use each feature">
             <span className="flex gap-2">
               <Button size="sm" variant="outline" onClick={() => api.openSite("install").catch((e) => toast.error(errMsg(e)))}>
@@ -172,7 +174,7 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
             sub={<span className="font-mono">{info?.id.slice(0, 16).match(/.{4}/g)?.join(" ")}</span>}
           />
           <p className="px-4 py-2.5 text-xs text-muted-foreground">
-            Works on your Wi-Fi only. No account, no cloud, nothing leaves your network. The only internet use is the update check.
+            Works on your Wi-Fi only. No account, no cloud, nothing leaves your network.{store ? " Updates come from the Microsoft Store." : " The only internet use is the update check."}
           </p>
         </Group>
   );

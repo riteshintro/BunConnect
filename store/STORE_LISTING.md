@@ -1,0 +1,101 @@
+# Microsoft Store listing: Bun Connect
+
+Store ID 9MT9DTJ8X4VL: https://apps.microsoft.com/detail/9MT9DTJ8X4VL
+Package identity in `apps/app/src-tauri/msix/store.json`. Build the upload with `scripts/build-msix.ps1`.
+
+## Product names (reserved 15 December 2026)
+
+- **Bun Connect – Phone to PC File Transfer & Remote**: product and listing title, also the package display name.
+- **Bun Connect**: second reserved name, shown in the Start menu.
+
+## Short title (max 50)
+
+Bun Connect
+
+## Short description (max 500)
+
+Send files between your Android phone and your PC over Wi-Fi, any size, both ways. Use the phone as a remote, mouse and keyboard, see the PC screen on the phone, share the clipboard, get phone notifications on the PC, chat and more. No cloud, no account: everything stays on your own network.
+
+## Description (max 10,000)
+
+Your phone and PC, connected over Wi-Fi.
+
+Bun Connect is one app for everything between your Android phone and your Windows PC. Pair once with a 6-digit code; after that your devices find each other on their own whenever they're on the same Wi-Fi or hotspot. Nothing goes through the cloud.
+
+SEND FILES BOTH WAYS
+• Files and whole folders, any size, with progress, cancel and resume
+• Drag files onto a device, or paste a screenshot with Ctrl+V to send it
+• Snap a photo on the phone and it lands on the PC
+• Browse the phone's albums from the PC and save what you pick, or back up new photos automatically
+
+TOP NOTCH
+• A small bar at the top of your screen: drop files on it to send them
+• See received files there and drag them straight into any app
+• Chat with your phone without opening the app
+
+USE YOUR PHONE AS A REMOTE
+• Touchpad, air mouse, keyboard and media keys
+• Presentation clicker for slides
+• A Deck of your own buttons, with ready-made pages for meetings and browsers
+• Voice typing: speak on the phone and the text appears on the PC
+
+SEE AND USE THE PC FROM THE PHONE
+• The PC screen live on the phone: tap to click, drag, pinch to zoom, scroll and type
+
+SHARE MORE
+• Shared clipboard: copy on one device, paste on the other, text and pictures (password manager copies are skipped)
+• Phone notifications on the PC, with replies, and one-time codes put on the PC clipboard
+• Use the phone's microphone and camera on the PC, and play the PC's sound on the phone
+• Scan documents with the phone into one clean PDF on the PC
+• Print from any phone app on the PC's printers
+• Chat between your devices, with files
+
+POWER AND MORE
+• Lock, sleep or wake the PC from the phone
+• Ring a lost phone, even on silent
+• Lock the PC when your phone leaves
+
+PRIVATE BY DESIGN
+• No servers, no account, no ads, no tracking
+• Devices talk directly over your Wi-Fi, with TLS 1.3 encryption
+• Each device asks before it may control the PC, read the clipboard, see photos or notifications
+• Free and open source (MIT): https://github.com/riteshintro/BunConnect
+
+You also need the free Bun Connect app on your Android phone (Android 11 or later): get it from https://riteshintro.github.io/BunConnect/
+
+## What's new in this version
+
+First Microsoft Store release (0.1.5): top notch with drag-out of received files and chat, voice typing from the phone, paste to send, delete for chat messages and file history.
+
+## Features (up to 20, max 200 each)
+
+- Send files and folders between phone and PC over Wi-Fi, any size
+- Phone as touchpad, keyboard, media remote and presentation clicker
+- See and control the PC screen from the phone
+- Shared clipboard for text and pictures
+- Phone notifications on the PC, with replies
+- Top notch: drop files to send, drag received files out
+- Voice typing from the phone into any PC app
+- Use the phone's camera and microphone on the PC
+- Scan documents to PDF and print from the phone
+- No cloud, no account: encrypted, on your own network
+
+## Search terms (up to 7)
+
+file transfer, phone to pc, send files, android, wifi, remote control, clipboard sync
+
+## Category
+
+Productivity (subcategory: none). Free.
+
+## Privacy policy
+
+Required (the app uses the network, microphone and camera). Paste `store/PRIVACY.md`, or link https://github.com/riteshintro/BunConnect/blob/main/store/PRIVACY.md once pushed.
+
+## Restricted capability reason (runFullTrust)
+
+Bun Connect is a desktop (Win32) app built with Tauri. It needs full trust to listen for the user's own devices on the local network, send and receive files in folders the user chooses, simulate keyboard and mouse input for the phone remote, and capture the screen when the user shares it with their phone.
+
+## Notes for certification
+
+To test, install the free Android app from https://riteshintro.github.io/BunConnect/ on a phone on the same Wi-Fi as the PC, open Bun Connect on both, tap Pair on the phone and pick the PC, then confirm the 6-digit code on both. Without a phone the PC app opens and shows "Pair a device"; the top notch (Settings → Top notch) and settings can be tried on their own.

@@ -121,6 +121,8 @@ export const api = {
   /** PC: the Explorer right-click entry. Leave `on` out to read it. */
   /** "check": a newer version on GitHub, or null. "install": PC restarts into it; phone opens Android's installer. */
   update: (step: "check" | "install") => invoke<{ version: string; notes: string } | null>("update", { step }),
+  /** PC: installed from the Microsoft Store (it updates the app). */
+  fromStore: () => invoke<boolean>("from_store"),
   explorerMenu: (on?: boolean) => invoke<boolean>("explorer_menu", { on }),
   notifModes: () => invoke<Record<string, NotifMode>>("notif_modes"),
   setNotifMode: (pkg: string, mode: NotifMode | "show") => invoke<void>("set_notif_mode", { pkg, mode }),
