@@ -292,8 +292,9 @@ export function Notch() {
   return (
     <div ref={box} onMouseEnter={enter} onMouseLeave={leave} onClick={tap} className="flex w-max flex-col items-center font-sans text-sm text-zinc-50 select-none">
       {view === "line" && (
-        // Nearly see-through, not fully: the whole strip catches the pointer.
-        <button aria-label="Open Bun Connect" title="Double-click to keep it open" data-tap="1" className="flex h-3.5 w-[280px] justify-center bg-black/[0.01]">
+        // Nearly see-through, not fully: the strip catches the pointer. Only a little wider than the
+        // bar, so passing beside it doesn't open it. Same size as the window starts at (lib.rs).
+        <button aria-label="Open Bun Connect" title="Double-click to keep it open" data-tap="1" className="flex h-3.5 w-24 justify-center bg-black/[0.01]">
           <span className="h-[5px] w-14 rounded-b-md bg-zinc-900/80 ring-1 ring-white/25" />
         </button>
       )}

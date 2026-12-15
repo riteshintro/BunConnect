@@ -872,7 +872,7 @@ fn notch_window(app: &AppHandle, on: bool) {
             // Built visible, already in place (see-through until the page draws): Windows only
             // takes file drops on the WebView2 windows that exist when it's built, and a hidden
             // one doesn't have them yet.
-            let (w, h) = (280.0, 14.0);
+            let (w, h) = (96.0, 14.0); // the closed notch's strip (notch.tsx)
             let mut b = tauri::WebviewWindowBuilder::new(app, "notch", tauri::WebviewUrl::App("index.html".into()))
                 .title("Bun Connect notch")
                 .decorations(false)
