@@ -141,7 +141,7 @@ fn offer_alert(t: &bun_connect_core::TransferView) {
             _ => return,
         };
         drop(offered);
-        let v = serde_json::json!({"op": op, "job": t.job.to_string(), "peer": t.peer, "name": t.peer_name, "label": t.label, "count": t.count, "total": t.total});
+        let v = serde_json::json!({"op": op, "job": t.job.to_string(), "peer": t.peer, "name": t.peer_name, "label": t.label, "count": t.count, "total": t.total, "dir": t.dir});
         let _ = android::call(&v);
     }
     #[cfg(not(any(desktop, target_os = "android")))]

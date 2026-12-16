@@ -23,6 +23,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.media.MediaPlayer
+import android.media.MediaScannerConnection
 import android.media.RingtoneManager
 import android.net.wifi.WifiManager
 import android.net.wifi.p2p.WifiP2pConfig
@@ -131,6 +132,10 @@ object Bunc {
         "busy" -> { busy(o.getBoolean("on")); null }
         "received" -> {
             nm().cancel(o.getString("job").hashCode())
+            // Saved by path, so Gallery and Files don't know them until scanned. The whole folder:
+            // it holds every file of the job (and any older ones never scanned).
+            // ponytail: walks all of this device's received files each time; scan the job's own paths if that folder grows huge.
+            if (!o.isNull("dir")) MediaScannerConnection.scanFile(app, arrayOf(o.getString("dir")), null, null)
             if (!visible) notify("Received from ${o.getString("name")}", o.getString("label"))
             null
         }
