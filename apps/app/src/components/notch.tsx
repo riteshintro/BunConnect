@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 const POP_MS = 6000;
 const tile = "flex h-14 flex-col items-center justify-center gap-1 rounded-2xl bg-zinc-900 text-[11px] text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white";
 
-/** PC: the notch window, a small black tab at the top centre of the screen (Settings → Top notch).
+/** PC: the notch window, a small black tab at the top of the screen (Settings → Top notch, which also moves it).
  * Resting it's a thin line (or a small pill); pointing at it opens the device panel, news and
  * transfers slide out, and files dragged onto it go to a device. The window is resized to fit. */
 export function Notch() {
@@ -490,7 +490,7 @@ function ChatPane(props: {
       </div>
       {props.err && <p className="text-xs text-red-300">{props.err}</p>}
       <form
-        className="flex items-center gap-2"
+        className="flex items-end gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           props.onSend();
@@ -509,16 +509,25 @@ function ChatPane(props: {
         >
           <Paperclip className="size-4" />
         </button>
-        <input
+        {/* A textarea, not an input: an input turns pasted line breaks into spaces. Enter sends,
+            Shift+Enter starts a new line, and the box grows with the text. */}
+        <textarea
           autoFocus
+          rows={1}
           value={draft}
           onChange={(e) => props.onDraft(e.target.value)}
           onPaste={(e) => pastedFiles(e)?.then((p) => p.length && props.onPasteFiles(p), () => {})}
-          onKeyDown={(e) => e.key === "Escape" && props.onClose()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") props.onClose();
+            else if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
           placeholder={`Message ${peer.name}`}
           aria-label={`Message ${peer.name}`}
           maxLength={4000}
-          className="h-9 min-w-0 flex-1 rounded-full bg-zinc-900 px-4 text-[13px] text-zinc-50 outline-none placeholder:text-zinc-500 focus:ring-1 focus:ring-zinc-600"
+          className="max-h-28 min-h-9 min-w-0 flex-1 resize-none rounded-2xl bg-zinc-900 px-4 py-2 text-[13px] leading-5 text-zinc-50 outline-none [field-sizing:content] placeholder:text-zinc-500 focus:ring-1 focus:ring-zinc-600"
         />
         <button
           type="submit"

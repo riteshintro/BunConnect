@@ -877,17 +877,19 @@ fn keep_running(on: Option<bool>) -> R<bool> {
 
 /// PC: the notch, a small tab at the top of the screen with the phone's news and shortcuts.
 /// `always`: the small pill stays on screen (else only a thin line until pointed at); `pop`: news
-/// slides out for a few seconds even while it's hidden.
+/// slides out for a few seconds even while it's hidden; `pos`: where along the top edge, 0 = left,
+/// 0.5 = centre, 1 = right (so it can sit clear of other apps' notches).
 #[derive(Serialize, serde::Deserialize, Clone)]
 #[serde(default)]
 struct NotchCfg {
     on: bool,
     always: bool,
     pop: bool,
+    pos: f64,
 }
 impl Default for NotchCfg {
     fn default() -> Self {
-        Self { on: false, always: false, pop: true }
+        Self { on: false, always: false, pop: true, pos: 0.5 }
     }
 }
 #[cfg(desktop)]
@@ -922,7 +924,7 @@ fn notch_window(app: &AppHandle, on: bool) {
                 .inner_size(w, h);
             if let Ok(Some(m)) = app.primary_monitor() {
                 let s = m.scale_factor();
-                b = b.position(m.position().x as f64 / s + (m.size().width as f64 / s - w) / 2.0, m.position().y as f64 / s);
+                b = b.position(notch_x(&m, w * s, notch_load().pos) as f64 / s, m.position().y as f64 / s);
             }
             let _ = b.build();
         }
@@ -940,6 +942,9 @@ async fn notch(app: AppHandle, cfg: Option<NotchCfg>) -> R<NotchCfg> {
             let dir = DATA_DIR.get().ok_or("Not ready")?;
             std::fs::write(dir.join(NOTCH), serde_json::to_vec(&c).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
             notch_window(&app, c.on);
+            if let Some(w) = app.get_webview_window("notch") {
+                let _ = notch_place(&w, c.pos);
+            }
             let _ = app.emit("notch_cfg", &c);
         }
         Ok(notch_load())
@@ -951,17 +956,32 @@ async fn notch(app: AppHandle, cfg: Option<NotchCfg>) -> R<NotchCfg> {
     }
 }
 
-/// PC: size the calling window (logical px) and pin it to the top centre of the main screen.
+/// Left edge of a notch `width` physical px wide on screen `m`, at `pos` (see NotchCfg). The
+/// window keeps inside the screen as it grows, so an open notch never runs off an edge.
+#[cfg(desktop)]
+fn notch_x(m: &tauri::Monitor, width: f64, pos: f64) -> i32 {
+    m.position().x + ((m.size().width as f64 - width).max(0.0) * pos.clamp(0.0, 1.0)).round() as i32
+}
+
+/// Move the notch window to `pos` along the top of the main screen, keeping its size.
+#[cfg(desktop)]
+fn notch_place(win: &tauri::WebviewWindow, pos: f64) -> R<()> {
+    let e = |e: tauri::Error| e.to_string();
+    let m = win.primary_monitor().map_err(e)?.ok_or("No screen")?;
+    let width = win.outer_size().map_err(e)?.width as f64;
+    win.set_position(tauri::PhysicalPosition::new(notch_x(&m, width, pos), m.position().y)).map_err(e)
+}
+
+/// PC: size the calling window (logical px) and pin it to the top of the main screen, where the
+/// user put it (Settings → Top notch → Position).
 #[tauri::command]
 fn notch_fit(win: tauri::WebviewWindow, w: f64, h: f64) -> R<()> {
     #[cfg(desktop)]
     {
         let e = |e: tauri::Error| e.to_string();
-        let m = win.primary_monitor().map_err(e)?.ok_or("No screen")?;
-        let s = m.scale_factor();
-        let (pw, ph) = ((w * s).round() as u32, (h * s).round() as u32);
-        win.set_size(tauri::PhysicalSize::new(pw, ph)).map_err(e)?;
-        win.set_position(tauri::PhysicalPosition::new(m.position().x + (m.size().width as i32 - pw as i32) / 2, m.position().y)).map_err(e)?;
+        let s = win.primary_monitor().map_err(e)?.ok_or("No screen")?.scale_factor();
+        win.set_size(tauri::PhysicalSize::new((w * s).round() as u32, (h * s).round() as u32)).map_err(e)?;
+        notch_place(&win, notch_load().pos)?;
         if !win.is_visible().unwrap_or(true) {
             win.show().map_err(e)?;
         }

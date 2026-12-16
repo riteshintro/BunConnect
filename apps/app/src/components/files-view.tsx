@@ -196,9 +196,10 @@ export function FilesView(props: Props) {
                         <p className="truncate text-sm font-medium" title={h.label}>
                           {h.label}
                         </p>
+                        {/* The state first: on a phone the end of this line is cut off. */}
                         <p className="truncate text-xs text-muted-foreground">
+                          {bad && <span className="text-red-600 dark:text-red-400">{h.error && h.state === "failed" ? `${bad}: ${h.error}` : bad} · </span>}
                           {h.incoming ? "From" : "To"} {h.peer_name} · {h.count} file{h.count === 1 ? "" : "s"} · {fmtBytes(h.total)}
-                          {bad && <span className="text-red-600 dark:text-red-400"> · {h.error && h.state === "failed" ? `${bad}: ${h.error}` : bad}</span>}
                         </p>
                       </div>
                       <span className="shrink-0 text-xs text-muted-foreground">{clock(h.at)}</span>

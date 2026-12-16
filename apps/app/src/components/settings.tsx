@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
 import { BatteryCharging, Bell, ChevronRight, FolderOpen, Monitor, Moon, Printer, RefreshCw, ShieldCheck, Sun, Wifi, X } from "lucide-react";
@@ -92,6 +92,24 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
   const [batteryFree, setBatteryFree] = useState<boolean | null>(null);
   const [notch, setNotch] = useState<NotchCfg | null>(null);
   const saveNotch = (c: Partial<NotchCfg>) => notch && api.notch({ ...notch, ...c }).then(setNotch, (e) => toast.error(errMsg(e)));
+  // Dragging the position slider moves the notch live: one save at a time, always the newest spot,
+  // so quick drags can't land out of order.
+  const notchSave = useRef<{ busy: boolean; next?: NotchCfg }>({ busy: false });
+  const moveNotch = (pos: number) => {
+    if (!notch) return;
+    const q = notchSave.current;
+    q.next = { ...notch, pos };
+    setNotch(q.next);
+    if (q.busy) return;
+    q.busy = true;
+    void (async () => {
+      for (let c = q.next; c; c = q.next) {
+        q.next = undefined;
+        await api.notch(c).catch((e) => toast.error(errMsg(e)));
+      }
+      q.busy = false;
+    })();
+  };
   useEffect(() => {
     if (mobile) {
       const load = () => api.android<{ battery_free: boolean }>({ op: "status" }).then((s) => setBatteryFree(s.battery_free), () => {});
@@ -372,6 +390,26 @@ export function Settings({ info, mobile, onInfo, modes, onModes, bg, onBg, onClo
                           {label}
                         </button>
                       ))}
+                    </div>
+                  </Row>
+                  <Row title="Position" sub="Slide it clear of other apps' notches.">
+                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                      Left
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        list="notch-centre"
+                        value={Math.round(notch.pos * 100)}
+                        onChange={(e) => moveNotch(Number(e.currentTarget.value) / 100)}
+                        className="w-44 accent-primary"
+                        aria-label="Notch position, left to right"
+                      />
+                      <datalist id="notch-centre">
+                        <option value={50} />
+                      </datalist>
+                      Right
                     </div>
                   </Row>
                   <label className="flex min-h-14 items-center gap-3 px-4 py-2.5">

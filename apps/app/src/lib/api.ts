@@ -71,8 +71,8 @@ export type BuncEvent =
   /** PC: the notch asked the main window to show this device. */
   | { type: "open"; peer: string; chat?: boolean };
 /** PC: the notch at the top of the screen. `always`: the pill stays (else a thin line until pointed at);
- * `pop`: news slides out for a few seconds while it's hidden. */
-export type NotchCfg = { on: boolean; always: boolean; pop: boolean };
+ * `pop`: news slides out for a few seconds while it's hidden; `pos`: 0 = left edge, 0.5 = centre, 1 = right. */
+export type NotchCfg = { on: boolean; always: boolean; pop: boolean; pos: number };
 
 export const api = {
   info: () => invoke<Info>("info"),
@@ -153,7 +153,7 @@ export const api = {
   keepRunning: (on?: boolean) => invoke<boolean>("keep_running", { on }),
   /** PC: notch settings; saving opens or closes its window. Leave `cfg` out to read them. */
   notch: (cfg?: NotchCfg) => invoke<NotchCfg>("notch", { cfg }),
-  /** PC, notch window: size it (logical px) at the top centre of the screen. */
+  /** PC, notch window: size it (logical px) at its place along the top of the screen. */
   notchFit: (w: number, h: number) => invoke<void>("notch_fit", { w, h }),
   /** PC: bring the main window back, at `peer`'s panel (or its chat) if given. */
   openMain: (peer?: string, chat?: boolean) => invoke<void>("open_main", { peer, chat }),
