@@ -128,6 +128,7 @@ object Bunc {
         }
         "offer" -> { if (!visible) offer(o); null }
         "offer_clear" -> { nm().cancel(o.getString("job").hashCode()); null }
+        "busy" -> { busy(o.getBoolean("on")); null }
         "received" -> {
             nm().cancel(o.getString("job").hashCode())
             if (!visible) notify("Received from ${o.getString("name")}", o.getString("label"))
@@ -190,6 +191,35 @@ object Bunc {
     }
 
     private fun nm() = app.getSystemService(NotificationManager::class.java)
+
+    /** While files move (lib.rs `stay_awake`): the CPU stays awake and Wi-Fi out of power save,
+     *  so a big transfer keeps its speed with the screen off. Rust repeats "on" every minute;
+     *  both let go 3 minutes after the last one. Android 14+ swaps the Wi-Fi lock for a
+     *  low-latency one, which only works while the app is on screen. */
+    private const val BUSY_MS = 180_000L
+    private val main by lazy { Handler(Looper.getMainLooper()) }
+    private val idle = Runnable { busy(false) }
+    private val cpuLock by lazy {
+        app.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bunc:transfer").apply { setReferenceCounted(false) }
+    }
+    @Suppress("DEPRECATION")
+    private val wifiLock by lazy {
+        app.getSystemService(WifiManager::class.java)
+            .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "bunc:transfer").apply { setReferenceCounted(false) }
+    }
+
+    @Synchronized private fun busy(on: Boolean) {
+        main.removeCallbacks(idle)
+        if (on) {
+            cpuLock.acquire(BUSY_MS)
+            wifiLock.acquire()
+            main.postDelayed(idle, BUSY_MS)
+        } else {
+            if (cpuLock.isHeld) cpuLock.release()
+            if (wifiLock.isHeld) wifiLock.release()
+        }
+    }
 
     /** "X wants to send you files" with Accept / Decline, for when the app isn't on screen. */
     private fun offer(o: JSONObject) {

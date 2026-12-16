@@ -133,3 +133,36 @@ async fn pair_send_resume_decline() {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+/// Throughput over loopback (TLS, framing, disk; no Wi-Fi). Run on demand:
+/// `cargo test --release --test transfer -- --ignored --nocapture speed`
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn speed() {
+    let (a, _a_ev, a_dir) = node("speed-a").await;
+    let (b, mut b_ev, b_dir) = node("speed-b").await;
+    b.pair(&code_for(&a)).await.unwrap();
+    a.set_auto_accept(b.id(), true);
+    let src = b_dir.join("big.bin");
+    // Zeros with no disk writes: NTFS/ext4 read unwritten space back without touching the disk.
+    std::fs::File::create(&src).unwrap().set_len(1 << 30).unwrap();
+    let t = std::time::Instant::now();
+    let job = b.send(a.id(), items_from_paths(&[src]).unwrap()).unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(300), async {
+        loop {
+            if let Some(Event::Transfer(v)) = b_ev.recv().await {
+                if v.job == job && matches!(v.state, TState::Done | TState::Failed) {
+                    return v;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(end.state, TState::Done, "{:?}", end.error);
+    let s = t.elapsed().as_secs_f64();
+    println!("1 GiB in {s:.2} s = {:.0} MB/s", (1u64 << 30) as f64 / s / 1e6);
+    for d in [a_dir, b_dir] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}

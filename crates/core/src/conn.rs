@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::io::BufReader;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 use tokio::time::timeout;
@@ -19,6 +20,12 @@ use tokio_rustls::TlsStream;
 const PING_EVERY: Duration = Duration::from_secs(15);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(45);
 pub(crate) const PROGRESS_EVERY: Duration = Duration::from_millis(200);
+
+/// rustls reads the socket 4 KB at a time; a big buffer under it makes that one large read.
+pub(crate) type Stream = TlsStream<BufReader<TcpStream>>;
+pub(crate) fn buffered(tcp: TcpStream) -> BufReader<TcpStream> {
+    BufReader::with_capacity(256 * 1024, tcp)
+}
 
 pub(crate) enum Cmd {
     Send { job: u64, items: Vec<SendItem>, view: TransferView, ticket: Option<String> },
@@ -34,7 +41,7 @@ pub(crate) enum Out {
 
 pub(crate) async fn run(
     node: Node,
-    stream: TlsStream<TcpStream>,
+    stream: Stream,
     peer: String,
     peer_name: String,
     conn_id: u64,

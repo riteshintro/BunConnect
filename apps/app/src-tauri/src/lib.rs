@@ -76,8 +76,35 @@ fn on_event(e: Event) {
         if t.incoming {
             offer_alert(t);
         }
+        #[cfg(target_os = "android")]
+        stay_awake(t);
     }
     emit_ui(e);
+}
+
+/// Phone: while files move either way, keep the CPU awake and Wi-Fi out of power save (Bunc.kt
+/// `busy`). Repeated every minute while busy: the locks let go by themselves 3 minutes after the
+/// last call, in case an end is ever missed.
+#[cfg(target_os = "android")]
+fn stay_awake(t: &bun_connect_core::TransferView) {
+    use std::time::Instant;
+    // (peer, job, incoming) of running transfers; when "on" was last sent (None = locks off).
+    static BUSY: Mutex<(Vec<(String, u64, bool)>, Option<Instant>)> = Mutex::new((Vec::new(), None));
+    let mut b = BUSY.lock().unwrap(); // held across the call so on/off can't arrive out of order
+    let key = (t.peer.clone(), t.job, t.incoming);
+    b.0.retain(|k| *k != key);
+    if t.state == bun_connect_core::TState::Active {
+        b.0.push(key);
+    }
+    let on = !b.0.is_empty();
+    let due = match b.1 {
+        None => on,
+        Some(at) => !on || at.elapsed() >= Duration::from_secs(60),
+    };
+    if due {
+        b.1 = on.then(Instant::now);
+        let _ = android::call(&serde_json::json!({"op": "busy", "on": on}));
+    }
 }
 
 /// Files offered while nobody is looking: the PC brings its window back; the phone shows a

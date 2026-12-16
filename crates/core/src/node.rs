@@ -532,7 +532,7 @@ impl Node {
         let remote = tcp.peer_addr().map_err(|e| e.to_string())?;
         let handshake = async {
             let mut tls = TlsConnector::from(Arc::new(cfg))
-                .connect(tls::server_name(), tcp)
+                .connect(tls::server_name(), conn::buffered(tcp))
                 .await
                 .map_err(|e| e.to_string())?;
             write_msg(&mut tls, &self.hello(token, ask)).await.map_err(|e| e.to_string())?;
@@ -557,7 +557,7 @@ impl Node {
     async fn accept(&self, tcp: TcpStream, remote: SocketAddr) -> Result<(), String> {
         tcp.set_nodelay(true).ok();
         let handshake = async {
-            let mut tls = self.0.acceptor.accept(tcp).await.map_err(|e| e.to_string())?;
+            let mut tls = self.0.acceptor.accept(conn::buffered(tcp)).await.map_err(|e| e.to_string())?;
             let peer = tls
                 .get_ref()
                 .1
@@ -617,7 +617,7 @@ impl Node {
 
     /// Save the peer as trusted and start the connection, unless a connection to it already
     /// exists and wins the tie-break (both sides keep the one dialed by the lower fingerprint).
-    fn attach(&self, stream: TlsStream<TcpStream>, peer: String, hello: Message, dialer: String, remote: SocketAddr) {
+    fn attach(&self, stream: conn::Stream, peer: String, hello: Message, dialer: String, remote: SocketAddr) {
         let Message::Hello { name, platform, port, hosts, .. } = hello else { return };
         let mut addrs = vec![SocketAddr::new(remote.ip(), port).to_string()];
         for h in hosts {

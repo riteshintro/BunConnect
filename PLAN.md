@@ -32,6 +32,9 @@ Goals: small installer, low RAM, one codebase, same stack as the rest of BunEco.
 - **Electron** — 80+ MB installer, 150+ MB RAM. No.
 - **Flutter** — APK 8–15 MB, desktop RAM higher, networking rewritten in Dart, breaks ecosystem consistency.
 - **Compose Multiplatform / KMP** — desktop needs JVM (heavy).
+- **egui / gpui** (checked at 0.1.5, for lower RAM) — gpui has no Android; egui's Android
+  keyboard, voice typing and text selection are weak. Means rewriting ~7k lines of React UI to
+  save ~60–100 MB, and destroying the window in the tray gets most of that anyway.
 - **Native Kotlin + separate desktop app** — two codebases, protocol written twice. Only reconsider if Tauri Android blocks a feature (fallback: keep Rust core as `.so`, swap UI to Kotlin).
 
 ---
@@ -163,7 +166,18 @@ Ideas marked *(TwinDesk)* come from studying TwinDesk 3.3.3 (open source, 407 MB
 - [ ] Remote file browser (browse PC folders from the phone)
 - [ ] Power commands: lock, sleep, shutdown, restart (with confirm)
 - [ ] PC screen preview on phone (periodic JPEG frames; `xcap` crate) — tap-to-click on it
-- [ ] No-router mode: PC Mobile Hotspot, QR also carries Wi-Fi creds
+- [x] No-router mode (0.1.2): Pair → "No shared Wi-Fi?" — the phone hosts a Wi-Fi Direct
+      network, the PC joins it through a temporary Windows Wi-Fi profile (`wifi.rs`)
+- [ ] Speed upgrade (Quick Share's flow): devices on the same router switch to that direct link
+      for a big transfer, then back. ~2× only when the PC is on Wi-Fi. Costs: the PC leaves its
+      usual Wi-Fi (and internet) while joined; the link shares the phone's Wi-Fi channel; phones
+      without dual Wi-Fi leave home Wi-Fi meanwhile. Build only if the real-device test below
+      shows the router hop is the limit.
+- [x] Android: Wi-Fi lock + partial wake lock while a transfer runs (`stay_awake` / `busy`).
+      Android 14+ makes the Wi-Fi lock low-latency, which works only while the app is on screen.
+- [ ] Time a 1–2 GB phone→PC and PC→phone transfer over Wi-Fi. Loopback (`speed` test, both
+      ends on one PC) costs ~10 CPU-s per GiB; on a PC that's plenty of headroom over Wi-Fi.
+      If the phone's CPU turns out to be the limit, profile it with `simpleperf` before changing code.
 - [ ] macOS / Linux desktop builds (sound, mic and printing are Windows-only for now)
 - [ ] Phone camera as a **real webcam** in Zoom/Teams: today the camera shows in a window. Next:
       Windows 11 virtual camera (`MFCreateVirtualCamera`) with a small Rust camera DLL the
@@ -172,11 +186,18 @@ Ideas marked *(TwinDesk)* come from studying TwinDesk 3.3.3 (open source, 407 MB
 - [ ] Mic and camera with the phone screen off: move capture into the foreground service
       (types `microphone` / `camera`, Android 14 rules)
 - [ ] Print: send big documents as a file transfer instead of one message (lifts the 11 MB cap)
+- [ ] **RAM in the tray:** closing the window still only hides it, so the whole WebView2 stays
+      alive in the tray (the §2 budget assumes it's destroyed). Destroy `main` on close (the
+      `on_window_event` handler); `show_main` and `offer_alert` rebuild it when it's missing,
+      e.g. `WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])`. The screen
+      must reload its state on mount. The notch is a second always-on webview: set WebView2's
+      `MemoryUsageTargetLevel` to Low on it (`with_webview`). Measure private MB of
+      bun-connect.exe + its msedgewebview2 children in the tray, before and after.
 
 ### Later / maybe (heavy — measure before committing)
 - Own virtual microphone instead of VB-Cable: needs a signed audio driver.
 - Phone screen mirroring / phone apps in PC windows (TwinDesk needs wireless debugging for it)
-- Wi-Fi Direct, Bluetooth and USB fallback links
+- Bluetooth and USB fallback links
 
 ### Skipped on purpose
 - Calls and SMS from the PC: call-log/SMS permissions are heavily restricted on Google Play.
