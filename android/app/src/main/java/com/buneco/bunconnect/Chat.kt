@@ -23,7 +23,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +41,6 @@ import androidx.compose.ui.draw.clip
 
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -165,8 +163,8 @@ fun Conversation(p: Peer) {
                 text, { text = it }, Modifier.weight(1f),
                 placeholder = if (p.online) "Message ${p.name}" else "${p.name} is offline",
                 singleLine = false, maxLines = 5,
-                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
-                actions = KeyboardActions(onSend = { send() }),
+                // Enter starts a new line, as in other chat apps (a phone keyboard has no Shift+Enter); the button sends.
+                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 textStyle = androidx.compose.material3.MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                 shape = RoundedCornerShape(22.dp),
             )

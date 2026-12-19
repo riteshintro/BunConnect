@@ -35,6 +35,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -46,6 +47,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +67,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -108,8 +111,12 @@ private val DarkColors = darkColorScheme(
 )
 
 @Composable
-fun BuncTheme(dark: Boolean, content: @Composable () -> Unit) =
-    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
+fun BuncTheme(dark: Boolean, content: @Composable () -> Unit) {
+    val colors = if (dark) DarkColors else LightColors
+    // Text and icons with no color of their own take LocalContentColor, which is black until a Surface sets
+    // it, and the screens draw on plain backgrounds: without this they are black on black in dark mode.
+    MaterialTheme(colorScheme = colors) { CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content) }
+}
 
 val cs: ColorScheme @Composable get() = MaterialTheme.colorScheme
 val ColorScheme.dark get() = background != Color.White
@@ -336,10 +343,11 @@ fun Field(
     textStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
     shape: RoundedCornerShape = RoundedCornerShape(10.dp),
     enabled: Boolean = true,
+    visual: VisualTransformation = VisualTransformation.None,
 ) = OutlinedTextField(
     value, onChange, modifier, enabled = enabled, singleLine = singleLine, minLines = minLines, maxLines = maxLines,
     placeholder = { Text(placeholder, color = cs.mutedFg, fontSize = textStyle.fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-    keyboardOptions = keyboard, keyboardActions = actions, textStyle = textStyle, shape = shape,
+    keyboardOptions = keyboard, keyboardActions = actions, textStyle = textStyle, shape = shape, visualTransformation = visual,
     colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = cs.outline, focusedBorderColor = cs.mutedFg),
 )
 

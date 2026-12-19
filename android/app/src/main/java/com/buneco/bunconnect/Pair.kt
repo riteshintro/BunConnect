@@ -32,12 +32,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -83,6 +87,16 @@ private fun DeviceRow(phone: Boolean, name: String, action: @Composable () -> Un
 }
 
 private fun msg(e: Exception) = e.message ?: e.javaClass.simpleName
+
+/** Shows a typed code as "123 456". Only the display changes: putting the space in the text itself left the
+ *  cursor before the 4th digit, so the next digits went in ahead of it (246361 became "246 613"). */
+private val Group3 = VisualTransformation { t ->
+    val s = t.text
+    TransformedText(AnnotatedString(if (s.length > 3) "${s.take(3)} ${s.drop(3)}" else s), object : OffsetMapping {
+        override fun originalToTransformed(offset: Int) = if (offset > 3) offset + 1 else offset
+        override fun transformedToOriginal(offset: Int) = if (offset > 3) offset - 1 else offset
+    })
+}
 
 /** Pair a device: Nearby, My code (6 digits or QR), Enter code (or scan), No shared Wi-Fi. */
 @Composable
@@ -240,16 +254,17 @@ fun PairDialog() {
                 Field(
                     input, { raw ->
                         val v = raw.filter { it.isDigit() }.take(6)
-                        input = if (v.length > 3) "${v.take(3)} ${v.drop(3)}" else v
+                        input = v
                         if (v.length == 6 && !busy) pair(v)
                     },
                     Modifier.fillMaxWidth(),
                     placeholder = "000 000",
                     keyboard = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                    actions = KeyboardActions(onDone = { if (input.replace(" ", "").length == 6 && !busy) pair(input) }),
+                    actions = KeyboardActions(onDone = { if (input.length == 6 && !busy) pair(input) }),
+                    visual = Group3,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = FontFamily.Monospace, fontSize = 28.sp, textAlign = TextAlign.Center, letterSpacing = 5.sp),
                 )
-                Btn("Pair", { pair(input) }, Modifier.fillMaxWidth(), height = 48.dp, enabled = !busy && input.replace(" ", "").length == 6)
+                Btn("Pair", { pair(input) }, Modifier.fillMaxWidth(), height = 48.dp, enabled = !busy && input.length == 6)
             }
         }
         err?.let { Text(it, fontSize = 14.sp, color = cs.error) }

@@ -100,12 +100,17 @@ import kotlin.math.abs
 fun b64(b: ByteArray): String = Base64.encodeToString(b, Base64.NO_WRAP)
 
 /** Scan one QR code or barcode with the phone camera (Google's scanner screen). null if the user backed out. */
-suspend fun scanCode(ctx: Context, qrOnly: Boolean = false): String? = suspendCancellableCoroutine { c ->
-    val opts = GmsBarcodeScannerOptions.Builder().apply { if (qrOnly) setBarcodeFormats(Barcode.FORMAT_QR_CODE) }.build()
-    GmsBarcodeScanning.getClient(ctx, opts).startScan()
-        .addOnSuccessListener { c.resume(it.rawValue) }
-        .addOnCanceledListener { c.resume(null) }
-        .addOnFailureListener { c.resumeWithException(it) }
+suspend fun scanCode(ctx: Context, qrOnly: Boolean = false): String? = try {
+    suspendCancellableCoroutine { c ->
+        val opts = GmsBarcodeScannerOptions.Builder().apply { if (qrOnly) setBarcodeFormats(Barcode.FORMAT_QR_CODE) }.build()
+        GmsBarcodeScanning.getClient(ctx, opts).startScan()
+            .addOnSuccessListener { c.resume(it.rawValue) }
+            .addOnCanceledListener { c.resume(null) }
+            .addOnFailureListener { c.resumeWithException(it) }
+    }
+} catch (e: Exception) {
+    android.util.Log.w("Bunc", "Scan failed", e) // the screen shows only the message
+    throw e
 }
 
 /** Keep the screen on while something streams from this screen. */
