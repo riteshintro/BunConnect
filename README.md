@@ -155,6 +155,8 @@ $env:BUNC_DATA_DIR="$env:TEMP\bunc-a"; Start-Process target\debug\bun-connect.ex
 $env:BUNC_DATA_DIR="$env:TEMP\bunc-b"; Start-Process target\debug\bun-connect.exe
 ```
 
+Windows installer: `scripts\build-installer.ps1` (needs NSIS 3) builds
+`target\installer\Bun-Connect-Setup-x64.exe`. It installs per user and updates a 0.1.x install in place.
 Microsoft Store package: `scripts\build-msix.ps1` (needs the Windows SDK). With `-Test -Install` it
 installs a "Bun Connect (test)" copy beside the Store's (needs Windows Developer Mode).
 
