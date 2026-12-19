@@ -1691,7 +1691,9 @@ impl Render for MainView {
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_files(None, paths, cx)))
             .child(self.title_bar(s, maximized, cx))
-            .child(div().flex().flex_1().min_h_0().justify_center().child(v_flex().flex_1().min_h_0().max_w(px(1152.)).px_6().pt_5().pb_10().gap_5().child(content)))
+            // min_w_0: text measures as one unwrapped line for its minimum width, so without it a long chat
+            // message holds this column at 1152 px, past the edges of a narrower window.
+            .child(div().flex().flex_1().min_h_0().justify_center().child(v_flex().flex_1().min_w_0().min_h_0().max_w(px(1152.)).px_6().pt_5().pb_10().gap_5().child(content)))
             .children(self.user_dialog(s, cx))
             .children(self.core_dialog(s, main_open, cx))
             .children(self.cam_view(s, window.viewport_size()))

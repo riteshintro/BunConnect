@@ -230,6 +230,8 @@ pub struct Store {
     pub cam: Option<(String, Arc<RenderImage>)>,
     pub cam_old: Vec<Arc<RenderImage>>,
     cam_hidden: Option<String>,
+    /// Bumps when a camera stops: a frame still decoding then belongs to a stream that ended.
+    cam_gen: u64,
     pub selected: Option<String>,
     pub panel: Panel,
     pub prefs: Prefs,
@@ -293,6 +295,7 @@ impl Store {
             cam: None,
             cam_old: vec![],
             cam_hidden: None,
+            cam_gen: 0,
             selected: None,
             panel: Panel::Device,
             update: None,
@@ -576,11 +579,13 @@ impl Store {
     /// A camera frame (base64 JPEG), decoded off the UI thread; none: that phone stopped.
     fn on_cam(&mut self, peer: String, d: Option<String>, cx: &mut Context<Self>) {
         let Some(d) = d else {
+            self.cam_gen += 1;
             if self.cam_hidden.as_deref() == Some(peer.as_str()) {
                 self.cam_hidden = None;
             }
             if self.cam.as_ref().is_some_and(|c| c.0 == peer) {
                 self.cam_old.extend(self.cam.take().map(|c| c.1));
+                cx.notify(); // else the last frame stays up until something else redraws
             }
             return;
         };
@@ -590,11 +595,12 @@ impl Store {
         if cx.global::<crate::Shell>().main.is_none() {
             return; // nothing shows it: don't decode
         }
+        let gen = self.cam_gen;
         let frame = cx.background_spawn(async move { crate::ui::decode_image(&d, false) });
         cx.spawn(async move |this, cx| {
             let Some(img) = frame.await else { return };
             let _ = this.update(cx, |s, cx| {
-                if s.cam_hidden.as_deref() == Some(peer.as_str()) {
+                if s.cam_hidden.as_deref() == Some(peer.as_str()) || s.cam_gen != gen {
                     return;
                 }
                 if let Some((_, old)) = s.cam.replace((peer, img)) {
