@@ -14,13 +14,16 @@ Bun Connect
 
 ## Short description (max 500)
 
-Send files between your Android phone and your PC over Wi-Fi, any size, both ways. Use the phone as a remote, mouse and keyboard, see the PC screen on the phone, share the clipboard, get phone notifications on the PC, chat and more. No cloud, no account: everything stays on your own network.
+Send files between your Android phone and your PC over Wi-Fi, any size, both ways. Use the phone as a remote, mouse and keyboard, see the PC screen on the phone, share the clipboard, get phone notifications on the PC, chat and more. No cloud, no account: everything stays on your own network. Light on your PC: about 35 MB of memory while it runs in the background.
 
 ## Description (max 10,000)
 
 Your phone and PC, connected over Wi-Fi.
 
 Bun Connect is one app for everything between your Android phone and your Windows PC. Pair once with a 6-digit code; after that your devices find each other on their own whenever they're on the same Wi-Fi or hotspot. Nothing goes through the cloud.
+
+LIGHT ON YOUR PC
+• A native Windows app: about 35 MB of memory while it waits in the tray, so it can stay on all day without slowing your PC down
 
 SEND FILES BOTH WAYS
 • Files and whole folders, any size, with progress, cancel and resume
@@ -65,6 +68,11 @@ You also need the free Bun Connect app on your Android phone (Android 11 or late
 
 ## What's new in this version
 
+0.2.1 (Submission 4):
+• Still light on your PC: about 35 MB of memory while it waits in the tray, a fraction of the 130–180 MB the old version used.
+• A long chat message no longer stretches the window's content past its edges.
+• When your phone stops its camera, the camera view on the PC now closes instead of keeping the last picture.
+
 0.2.0 (Submission 3):
 • Rebuilt as a native Windows app, so it uses much less memory: about 35 MB while it waits in the tray, instead of 130–180 MB.
 • Looks and works as before.
@@ -72,6 +80,7 @@ You also need the free Bun Connect app on your Android phone (Android 11 or late
 
 ## Features (up to 20, max 200 each)
 
+- Light on memory: about 35 MB of RAM while it waits in the tray
 - Send files and folders between phone and PC over Wi-Fi, any size
 - Phone as touchpad, keyboard, media remote and presentation clicker
 - See and control the PC screen from the phone
