@@ -36,9 +36,10 @@ if (-not $sdk) { throw "Install the Windows SDK (it provides makeappx.exe and ma
 $makeappx = "$($sdk.FullName)\x64\makeappx.exe"
 $makepri = "$($sdk.FullName)\x64\makepri.exe"
 
-# The workspace's target folder, at the repo root.
+# The workspace's target folder, at the repo root unless CARGO_TARGET_DIR says otherwise.
+$target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 $exeName = "bun-connect.exe"
-$exe = Join-Path $root "target\release\$exeName"
+$exe = Join-Path $target "release\$exeName"
 if (-not $SkipBuild) {
   # From desktop/, so its rust-toolchain.toml picks the Rust that GPUI needs.
   Push-Location $desktop
@@ -46,7 +47,7 @@ if (-not $SkipBuild) {
 }
 
 # The test copy runs from its layout folder (-Install), so a Store build mustn't clear it.
-$out = Join-Path $root "target\$(if ($Test) { 'msix-test' } else { 'msix' })"
+$out = Join-Path $target "$(if ($Test) { 'msix-test' } else { 'msix' })"
 $layout = Join-Path $out "layout"
 if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $layout "Assets") | Out-Null
