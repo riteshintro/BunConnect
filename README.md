@@ -185,6 +185,17 @@ Known gaps:
 - Received files go to `Download/Bun Connect` (Android 11+, `minSdk` 30). `targetSdk` stays at 36
   until a prompt for Android 17's local-network permission is added.
 
+## Releasing
+
+1. Raise the version in `Cargo.toml` and in `android/app/build.gradle.kts` (`versionName`, and a higher
+   `versionCode`), then commit and push `main`.
+2. Write the release text in a Markdown file and run `scripts\release.ps1 notes.md`. It builds the PC app,
+   its installer and the APK, signs them, writes `latest.json` (what both apps update from) and checksums,
+   publishes `v<version>` on GitHub, and repacks the Microsoft Store package for upload in Partner Center.
+   `-DryRun` builds and signs without publishing; `-SkipBuild` reuses a PC build already made.
+
+The signing keys stay outside the repo; the script's header says which files it needs.
+
 ## Notes
 
 - Windows asks once to allow Bun Connect through the firewall. Allow it on **private** networks.
