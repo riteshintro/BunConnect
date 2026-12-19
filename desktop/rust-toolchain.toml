@@ -1,0 +1,4 @@
+# GPUI needs Rust 1.100 or newer (str::trim_prefix). Applies when cargo runs in this folder.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"

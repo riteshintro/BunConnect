@@ -1,0 +1,43 @@
+[package]
+name = "bunc-desktop"
+description = "Bun Connect for the PC, drawn with GPUI"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "bun-connect"
+path = "src/main.rs"
+
+[dependencies]
+bunc-shell = { path = "../shell" }
+gpui-kit = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures = "0.3"
+# Local times in the UI ("Today", "5:40 PM"); GPUI's components already use it.
+jiff = "1"
+# Thumbnails, the camera's frames and the logo, decoded off the UI thread; GPUI already uses it.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
+qrcode = { version = "0.15", default-features = false }
+base64 = "0.23"
+# The updater checks the installer's signature against the Tauri app's key.
+minisign-verify = "0.3"
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+embed-resource = "3"

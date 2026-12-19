@@ -157,8 +157,12 @@
           <svg class="i" aria-hidden="true"><use href="#phone"/></svg>
           <span>Download for Android<small>Android 11+</small></span>
         </a>
+        <a class="btn" href="https://apps.microsoft.com/detail/9MT9DTJ8X4VL">
+          <svg class="i" aria-hidden="true"><use href="#monitor"/></svg>
+          <span>Microsoft Store<small>Windows 10 / 11</small></span>
+        </a>
       </div>
-      <p class="fine">Install both: one on your PC, one on your phone. <a href="https://github.com/riteshintro/BunConnect/releases">All versions and checksums</a>.</p>
+      <p class="fine">Install both: one on your PC, one on your phone. New in 0.2.0: both apps rebuilt natively, and the PC app needs about 35&nbsp;MB of memory in the tray instead of 130–180&nbsp;MB. It reaches the Microsoft Store first; the downloads follow once it's tested. <a href="https://github.com/riteshintro/BunConnect/releases">All versions and checksums</a>.</p>
     </div>
 
     <div class="phone" role="img" aria-label="The phone app's Use the PC screen: tiles for Files, Chat, Remote, PC sound, Scan, Cam and mic, Media, Clipboard, Print, PC files, Doc scan and PC screen">
@@ -214,6 +218,7 @@
             <li>Download and run <a href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe">the installer</a>.</li>
             <li>It isn't code-signed yet, so Windows may say "Windows protected your PC": choose <b>More info → Run anyway</b>.</li>
             <li>Allow Bun Connect on <b>private</b> networks when the firewall asks.</li>
+            <li>Or get it from the <a href="https://apps.microsoft.com/detail/9MT9DTJ8X4VL">Microsoft Store</a>: no warning, and the Store keeps it updated.</li>
           </ul>
         </div>
         <div class="card"><h3>On the phone</h3>
@@ -221,7 +226,7 @@
             <li>Download <a href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android.apk">the APK</a> on the phone and open it.</li>
             <li>Let your browser or file manager install apps when Android asks.</li>
             <li>For notifications on the PC, Android 13+ needs App info → ⋮ → <b>Allow restricted settings</b> first.</li>
-            <li>Updates: both apps check GitHub for new versions. The PC installs them by itself; the phone asks first.</li>
+            <li>Updates: both apps check GitHub for new versions (the Microsoft Store copy updates through the Store). The PC installs them by itself; the phone asks first.</li>
           </ul>
         </div>
         <div class="card"><h3>Pair</h3>
@@ -251,7 +256,7 @@
     <div class="wrap open">
       <div>
         <h2>Open source, MIT licensed</h2>
-        <p class="sub" style="margin-bottom:0">Built with Tauri 2, Rust and React: one codebase for Windows and Android, a small installer and low memory use. Read the code, report a problem, or send an improvement.</p>
+        <p class="sub" style="margin-bottom:0">Native on both: a Rust app (GPUI) for Windows and a Kotlin app (Jetpack Compose) for Android, over one shared Rust core, so it stays small and light on memory. Read the code, report a problem, or send an improvement.</p>
       </div>
       <a class="btn primary" href="https://github.com/riteshintro/BunConnect">
         <svg class="i" aria-hidden="true"><use href="#code"/></svg>

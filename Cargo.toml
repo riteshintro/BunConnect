@@ -1,9 +1,12 @@
+# Bun Connect: the PC app (desktop/, GPUI), the Android app's Rust side (shell/, built into
+# libbunc_shell.so by android/) and the core they share (crates/core). The Tauri app they
+# replaced is on the `tauri` branch.
 [workspace]
 resolver = "2"
-members = ["crates/core", "apps/app/src-tauri"]
+members = ["crates/core", "shell", "desktop"]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.2.0"
 edition = "2021"
 authors = ["BunEco"]
 license = "UNLICENSED"

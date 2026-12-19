@@ -1,7 +1,7 @@
 # Microsoft Store listing: Bun Connect
 
 Store ID 9MT9DTJ8X4VL: https://apps.microsoft.com/detail/9MT9DTJ8X4VL
-Package identity in `apps/app/src-tauri/msix/store.json`. Build the upload with `scripts/build-msix.ps1`.
+Package identity in `desktop/msix/store.json`. Build the upload with `scripts/build-msix.ps1`.
 
 ## Product names (reserved 15 December 2026)
 
@@ -65,7 +65,10 @@ You also need the free Bun Connect app on your Android phone (Android 11 or late
 
 ## What's new in this version
 
-First Microsoft Store release (0.1.5): top notch with drag-out of received files and chat, voice typing from the phone, paste to send, delete for chat messages and file history.
+0.2.0 (Submission 3):
+• Rebuilt as a native Windows app, so it uses much less memory: about 35 MB while it waits in the tray, instead of 130–180 MB.
+• Looks and works as before.
+• Your pairings and chats carry over, so your phone reconnects without pairing again. The Files history list and your theme choice start fresh.
 
 ## Features (up to 20, max 200 each)
 
@@ -94,7 +97,7 @@ Required (the app uses the network, microphone and camera). Paste `store/PRIVACY
 
 ## Restricted capability reason (runFullTrust)
 
-Bun Connect is a desktop (Win32) app built with Tauri. It needs full trust to listen for the user's own devices on the local network, send and receive files in folders the user chooses, simulate keyboard and mouse input for the phone remote, and capture the screen when the user shares it with their phone.
+Bun Connect is a desktop (Win32) app built with Rust (GPUI). It needs full trust to listen for the user's own devices on the local network, send and receive files in folders the user chooses, simulate keyboard and mouse input for the phone remote, and capture the screen when the user shares it with their phone.
 
 ## Notes for certification
 

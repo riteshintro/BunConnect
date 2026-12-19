@@ -2,23 +2,28 @@
 .SYNOPSIS
   Builds the Microsoft Store package (MSIX) for Bun Connect (Store ID 9MT9DTJ8X4VL).
 .DESCRIPTION
-  Tauri only makes .msi/-setup.exe installers, so this packs the release exe into an MSIX:
-  logos in every size Windows asks for, a resource index (makepri) and the package (makeappx).
-  The Store signs MSIX uploads itself, so no code-signing certificate is needed.
+  Packs the desktop app's release exe into an MSIX: logos in every size Windows asks for, a
+  resource index (makepri) and the package (makeappx). The Store signs MSIX uploads itself, so no
+  code-signing certificate is needed.
 .EXAMPLE
-  ./scripts/build-msix.ps1            # the Store upload (identity from apps/app/src-tauri/msix/store.json)
+  ./scripts/build-msix.ps1                   # the Store upload (identity from desktop/msix/store.json)
 .EXAMPLE
-  ./scripts/build-msix.ps1 -Install   # also installs it unpacked for testing (needs Windows Developer Mode)
+  ./scripts/build-msix.ps1 -Test -Install    # "Bun Connect (test)", installed unpacked beside the
+                                             # Store's copy (needs Windows Developer Mode)
 #>
-param([switch]$Install, [switch]$SkipBuild)
+param([switch]$Test, [switch]$Install, [switch]$SkipBuild)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Drawing
 
 $root = Split-Path $PSScriptRoot -Parent
-$app = Join-Path $root "apps\app"
-$tauri = Join-Path $app "src-tauri"
-$cfg = Get-Content (Join-Path $tauri "msix\store.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-
+$desktop = Join-Path $root "desktop"
+$cfg = Get-Content (Join-Path $desktop "msix\store.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($Test) {
+  # Another identity, so it installs beside the Store's copy instead of over it.
+  $cfg.identityName = "QubeBook.BunConnect.Test"
+  $cfg.displayName = "Bun Connect (test)"
+  $cfg.shortName = "Bun Connect (test)"
+}
 # The Store wants four-part versions with a 0 at the end: 0.1.5 becomes 0.1.5.0.
 $semver = (Select-String -Path (Join-Path $root "Cargo.toml") -Pattern '^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"').Matches[0].Groups
 $version = "$($semver[1].Value).$($semver[2].Value).$($semver[3].Value).0"
@@ -35,18 +40,20 @@ $makepri = "$($sdk.FullName)\x64\makepri.exe"
 $exeName = "bun-connect.exe"
 $exe = Join-Path $root "target\release\$exeName"
 if (-not $SkipBuild) {
-  Push-Location $app
-  try { bunx tauri build --no-bundle; if ($LASTEXITCODE) { throw "tauri build failed" } } finally { Pop-Location }
+  # From desktop/, so its rust-toolchain.toml picks the Rust that GPUI needs.
+  Push-Location $desktop
+  try { cargo build -p bunc-desktop --release; if ($LASTEXITCODE) { throw "cargo build failed" } } finally { Pop-Location }
 }
 
-$out = Join-Path $root "target\msix"
+# The test copy runs from its layout folder (-Install), so a Store build mustn't clear it.
+$out = Join-Path $root "target\$(if ($Test) { 'msix-test' } else { 'msix' })"
 $layout = Join-Path $out "layout"
 if (Test-Path $layout) { Remove-Item $layout -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $layout "Assets") | Out-Null
 Copy-Item $exe $layout
 
 # Logos. `fill` is how much of the image the bun takes up: icons fill it, tiles get a margin.
-$src = [System.Drawing.Image]::FromFile((Join-Path $tauri "icons\icon.png"))
+$src = [System.Drawing.Image]::FromFile((Join-Path $desktop "assets\icon.png"))
 function Save-Logo([string]$name, [int]$w, [int]$h, [double]$fill) {
   $bmp = New-Object System.Drawing.Bitmap $w, $h, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
   $g = [System.Drawing.Graphics]::FromImage($bmp)
@@ -77,7 +84,7 @@ foreach ($t in 16, 24, 32, 48, 256) {
 }
 $src.Dispose()
 
-$manifest = Get-Content (Join-Path $tauri "msix\AppxManifest.xml") -Raw
+$manifest = Get-Content (Join-Path $desktop "msix\AppxManifest.xml") -Raw
 $values = @{
   IdentityName = $cfg.identityName; Publisher = $cfg.publisher; PublisherDisplayName = $cfg.publisherDisplayName
   DisplayName = $cfg.displayName; ShortName = $cfg.shortName; Description = $cfg.description; Version = $version; Executable = $exeName
@@ -100,7 +107,9 @@ if ($LASTEXITCODE) { throw "makeappx pack failed" }
 "Built $msix ($([Math]::Round((Get-Item $msix).Length / 1MB, 1)) MB, version $version, identity $($cfg.identityName))"
 
 if ($Install) {
-  Get-AppxPackage -Name $cfg.identityName | Remove-AppxPackage # replaces an earlier test install
+  $old = Get-AppxPackage -Name $cfg.identityName
+  if ($old | Where-Object SignatureKind -ne "None") { throw "$($cfg.identityName) is installed from the Store: install a test copy beside it instead (-Test)." }
+  $old | Remove-AppxPackage # replaces an earlier test install
   Add-AppxPackage -Register (Join-Path $layout "AppxManifest.xml")
   $pkg = Get-AppxPackage -Name $cfg.identityName
   "Installed $($pkg.PackageFullName). Open it from Start, or run: explorer.exe shell:AppsFolder\$($pkg.PackageFamilyName)!App"

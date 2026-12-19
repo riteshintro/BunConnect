@@ -10,10 +10,15 @@ print, and more. No internet, no account, no cloud. Free and open source (MIT).
 
 | Device | Download | Needs |
 |---|---|---|
-| Windows PC | [Bun-Connect-Setup-x64.exe](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe) | Windows 10 or 11, 64-bit |
+| Windows PC | [Bun-Connect-Setup-x64.exe](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe) or the [Microsoft Store](https://apps.microsoft.com/detail/9MT9DTJ8X4VL) | Windows 10 or 11, 64-bit |
 | Android phone | [Bun-Connect-Android.apk](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android.apk) | Android 11 or newer (ARM phones and tablets, 64- or 32-bit) |
 
 All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect/releases).
+
+**New in 0.2.0:** both apps are rebuilt natively (Rust + GPUI on Windows, Kotlin on Android), and the
+PC app needs about 35 MB of memory in the tray instead of 130–180 MB. It reaches the Microsoft Store
+first; the downloads above stay on 0.1.6 until it's tested. The 0.1.x code (Tauri + React) is on the
+[`tauri` branch](https://github.com/riteshintro/BunConnect/tree/tauri).
 
 1. **PC**: run the installer. It isn't code-signed yet, so Windows SmartScreen may say "Windows
    protected your PC": choose **More info → Run anyway**. When Windows asks about the firewall, allow
@@ -24,7 +29,8 @@ All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect
    **Allow** on the PC.
 
 **Updates** come from this repo's releases. The PC app checks every 6 hours and installs a new version
-by itself while the PC isn't in use (or tap **Restart** when it offers). The phone app asks first:
+by itself while the PC isn't in use (or tap **Restart** when it offers); the Microsoft Store copy
+updates through the Store. The phone app asks first:
 tap **Install**, then **Update** on Android's screen (the first time, allow Bun Connect to install
 apps). Turn it off in Settings → **Update automatically**; the update check is the only time Bun
 Connect uses the internet (plus Voice typing, which uses the phone's speech recognition or Gemini).
@@ -120,25 +126,26 @@ do here" under the device; asked the first time).
 
 Measured on one PC (two instances, debug build): a 200 MB file in ~1.5 s, checksum identical.
 
-## Monorepo
+## Code
 
 ```
-apps/app/          Tauri 2 app (Windows + Android), React 19 + Vite + Tailwind v4 + shadcn/ui
-  src/             UI
-  src-tauri/       Rust app shell: commands, events, platform bits
-crates/core/       Shared Rust core, no Tauri dependency:
-                   identity, pairing code, TLS, wire protocol, node (listen/dial/trust), transfers
+desktop/       Windows app: GPUI (Rust) window, tray and notch; msix/ holds the Microsoft Store manifest
+android/       Android app: Kotlin + Jetpack Compose and a background service; Gradle builds shell/ into it
+shell/         What both apps call: commands and events over the core, Windows features (screen, sound, media)
+crates/core/   Shared Rust core: identity, pairing code, TLS, wire protocol, node (listen/dial/trust), transfers
+scripts/       build-msix.ps1: the Microsoft Store package
 ```
 
 ## Develop
 
-Requires Bun, Rust (stable) and WebView2 (built into Windows 11).
+Requires Rust (rustup). `desktop/rust-toolchain.toml` pins Rust 1.100.1, which GPUI needs; rustup
+fetches it on first use.
 
 ```powershell
-bun install
-bun run dev        # desktop app with hot reload
-bun run check      # Rust tests (incl. end-to-end pairing + transfer over loopback) + TypeScript
-bun run build      # release NSIS installer -> target/release/bundle/nsis/
+cd desktop
+cargo run                  # the PC app, debug build
+cargo test --workspace     # all tests, incl. end-to-end pairing + transfer over loopback
+cargo build --release      # -> target\release\bun-connect.exe
 ```
 
 Two instances on one PC (each needs its own data folder; the second one picks a free port):
@@ -148,33 +155,27 @@ $env:BUNC_DATA_DIR="$env:TEMP\bunc-a"; Start-Process target\debug\bun-connect.ex
 $env:BUNC_DATA_DIR="$env:TEMP\bunc-b"; Start-Process target\debug\bun-connect.exe
 ```
 
-Build that exe with the UI embedded: `cargo build -p bun-connect --features tauri/custom-protocol`.
+Microsoft Store package: `scripts\build-msix.ps1` (needs the Windows SDK). With `-Test -Install` it
+installs a "Bun Connect (test)" copy beside the Store's (needs Windows Developer Mode).
 
 ## Android
 
-Same Rust core and React UI. Tauri compiles the Rust part with the NDK and wraps it in a small
-generated Kotlin activity. Needs:
+Kotlin + Jetpack Compose over the same Rust code: Gradle runs `cargo ndk` to build `shell/` into
+`libbunc_shell.so` for 64- and 32-bit ARM. Needs:
 
 1. JDK 17+ (e.g. Temurin 21) and the Android SDK. Android Studio works, or just the command-line
    tools: `sdkmanager "platform-tools" "platforms;android-36" "build-tools;37.0.0" "ndk;30.0.16248370"`.
 2. Environment variables `JAVA_HOME`, `ANDROID_HOME` (the SDK folder) and
-   `NDK_HOME` (`%ANDROID_HOME%\ndk\<version>`). This repo was built with JDK 21 and NDK 30.0.16248370.
-3. `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`
+   `NDK_HOME` (`%ANDROID_HOME%\ndk\<version>`).
+3. `rustup target add aarch64-linux-android armv7-linux-androideabi` and `cargo install cargo-ndk`.
 
 ```powershell
-bun run android:init     # once; already done, output is in apps/app/src-tauri/gen/android
-bun run android:dev      # phone with USB debugging, or an emulator
-bun run android:build    # split-per-ABI APKs
+cd android
+.\gradlew assembleDebug      # app id com.buneco.bunconnect.next, installs beside the release app
+.\gradlew assembleRelease    # unsigned: sign it with apksigner
 ```
 
-Faster single-ABI build for a test phone: `bunx tauri android build --apk --target aarch64` in `apps/app`.
-The APK comes out unsigned; sign it with `apksigner` (the Android debug key is fine for testing).
-If rustc dies with `STATUS_STACK_BUFFER_OVERRUN`, the PC ran out of memory: set `CARGO_BUILD_JOBS=1`.
-
-Tested on a Realme phone (Android 14) over its own hotspot: pairing by code, 200 MB PC -> phone and
-30 MB phone -> PC, both checksum-identical, about 6 MB/s. Known gaps:
-- Files picked from cloud providers (Drive etc.) arrive named by their ID (e.g. `1234`). A small
-  Kotlin plugin querying the display name fixes it.
+Known gaps:
 - Notification mirroring and the "now playing" view need notification access. On Android 13+ a
   sideloaded APK must first allow it under App info -> ⋮ -> Allow restricted settings.
 - Notifications reach the PC only while Bun Connect runs on the phone ("Stay connected in the
@@ -187,8 +188,6 @@ Tested on a Realme phone (Android 14) over its own hotspot: pairing by code, 200
 - Windows asks once to allow Bun Connect through the firewall. Allow it on **private** networks.
 - Public Wi-Fi often blocks devices from talking to each other. Use a phone hotspot, or Pair → **No
   shared Wi-Fi?**, instead.
-- PC notifications appear for the installed app; a bare `bun-connect.exe` has no Windows app ID,
-  so its notifications show only inside the app.
 - The remote can't type into windows running as administrator unless Bun Connect does too (Windows
   blocks it).
 - Sound, mic and printing on the PC are Windows-only for now. The camera is not yet a webcam device
@@ -197,7 +196,7 @@ Tested on a Realme phone (Android 14) over its own hotspot: pairing by code, 200
 
 ## Contributing
 
-Issues and pull requests are welcome. Run `bun run check` before sending a change, and say how you
+Issues and pull requests are welcome. Run `cargo test --workspace` in `desktop/` before sending a change, and say how you
 tested it (which PC, which phone).
 
 ## License

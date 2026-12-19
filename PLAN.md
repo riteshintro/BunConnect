@@ -1,5 +1,9 @@
 # Bun Connect — Plan
 
+> Written for the 0.1.x app (Tauri 2 + React, kept on the [`tauri` branch](https://github.com/riteshintro/BunConnect/tree/tauri)). Since 0.2.0 the
+> apps are native, `desktop/` (Rust + GPUI) and `android/` (Kotlin + Jetpack Compose) over the same
+> Rust core, so the stack, RAM and layout notes below describe the old app.
+
 Offline desktop + Android app. Pair over local Wi-Fi with one QR scan. Share files, use phone as
 touchpad/keyboard/remote, sync clipboard, and more. No internet, no account, no cloud.
 
