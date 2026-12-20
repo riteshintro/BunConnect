@@ -105,7 +105,7 @@ pub enum Event {
 #[derive(Default, Serialize, Deserialize)]
 struct Settings {
     download_dir: Option<PathBuf>,
-    /// Set by the user; otherwise the name the app passes in (computer name, "Android phone").
+    /// Set by the user; otherwise the name the app passes in (computer name, the phone's own name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
 }

@@ -129,6 +129,9 @@ object Bunc {
         "phone_status" -> phoneStatus()
         "clip_set" -> clipSet(o)
         "clip_get" -> clipText()
+        // The name the phone has in Android's settings (About phone, "realme 9"), else its maker and model.
+        "device_name" -> Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: "${Build.MANUFACTURER} ${Build.MODEL}".trim()
         "quick_get" -> quickGet()
         "torch" -> { cams().setTorchMode(torchId() ?: throw Exception("This phone has no flashlight"), o.getBoolean("on")); null }
         "volume" -> quiet { am().setStreamVolume(STREAMS[o.getString("stream")] ?: throw Exception("Unknown sound"), o.getInt("level"), 0) }

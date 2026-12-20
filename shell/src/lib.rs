@@ -193,10 +193,16 @@ fn offer_alert(t: &bun_connect_core::TransferView) {
     }
 }
 
+/// The name other devices see until the user sets one: a phone's name from its own settings ("realme 9"),
+/// a PC's computer name.
+#[cfg(target_os = "android")]
 fn device_name() -> String {
-    if cfg!(target_os = "android") {
-        return "Android phone".into();
-    }
+    let name = android::call(&json!({"op": "device_name"})).ok().and_then(|v| v.as_str().map(|s| s.trim().to_string()));
+    name.filter(|s| !s.is_empty()).unwrap_or_else(|| "Android phone".into())
+}
+
+#[cfg(not(target_os = "android"))]
+fn device_name() -> String {
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "Bun device".into())
 }
 
