@@ -1,8 +1,8 @@
 # Bun Connect
 
 Offline desktop + Android app. Pair over local Wi-Fi, then send files and folders both ways, use the
-phone as a remote, scanner, mic or camera for the PC, see and use the PC screen on the phone, chat,
-print, and more. No internet, no account, no cloud. Free and open source (MIT).
+phone as a remote, scanner, mic or camera for the PC, see and use the PC screen on the phone or from
+another PC, chat, print, and more. No internet, no account, no cloud. Free and open source (MIT).
 
 **Website:** https://riteshintro.github.io/BunConnect/
 
@@ -15,9 +15,10 @@ print, and more. No internet, no account, no cloud. Free and open source (MIT).
 
 All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect/releases).
 
-**New in 0.2.0:** both apps are rebuilt natively (Rust + GPUI on Windows, Kotlin on Android), and the
-PC app needs about 35 MB of memory in the tray instead of 130–180 MB. It reaches the Microsoft Store
-first; the downloads above stay on 0.1.6 until it's tested. The 0.1.x code (Tauri + React) is on the
+**New in 0.2.3:** use one Windows PC from another. On a paired PC's page, **Control** shows its screen
+in your window, and your mouse, scroll wheel and keyboard work it; that PC asks first. Since 0.2.0 both
+apps are rebuilt natively (Rust + GPUI on Windows, Kotlin on Android), and the PC app needs about 35 MB
+of memory in the tray instead of 130–180 MB. The 0.1.x code (Tauri + React) is on the
 [`tauri` branch](https://github.com/riteshintro/BunConnect/tree/tauri).
 
 1. **PC**: run the installer. It isn't code-signed yet, so Windows SmartScreen may say "Windows
@@ -26,7 +27,8 @@ first; the downloads above stay on 0.1.6 until it's tested. The 0.1.x code (Taur
 2. **Phone**: open the APK and allow your browser or file manager to install apps when Android asks.
 3. Put both on the same Wi-Fi (or the phone's hotspot) and open Bun Connect on both. On the phone tap
    **Pair**, pick the PC under **Nearby**, check both screens show the same 6-digit code, and tap
-   **Allow** on the PC.
+   **Allow** on the PC. Two PCs pair the same way: **Pair a device** on one, then pick the other
+   under **Nearby**.
 
 **Updates** come from this repo's releases. The PC app checks every 6 hours and installs a new version
 by itself while the PC isn't in use (or tap **Restart** when it offers); the Microsoft Store copy
@@ -93,6 +95,12 @@ Roadmap and design notes: [PLAN.md](PLAN.md).
 - **PC screen on the phone**: the PC screen live on the phone (30 fps H.264 video: Desktop Duplication and Windows' own encoder on the PC, the phone's own decoder), used like the PC: tap to click, drag to
   drag or draw (with the PC app's own pens, e.g. OneNote's), hold to right-click, pinch to zoom the
   view, two fingers to scroll, a keyboard, and undo / app zoom buttons. Main screen only.
+- **Another PC's screen (PC -> PC)**: on a paired Windows PC's page, **Control** shows that PC's main
+  screen in the window (JPEG pictures one after another; the phone's H.264 video isn't used here yet),
+  and this PC's mouse (move, click, drag, right and middle button), scroll wheel and keyboard (typing
+  and shortcuts such as Ctrl+C) work it. Win, Alt+Tab and Ctrl+Alt+Del stay on this PC. The bar on
+  top has full screen and close; once the screen shows, Esc and other keys go to the other PC. That PC asks first
+  ("control"), as for a phone, and needs Bun Connect 0.2.1 or later.
 - **Clipboard sync**: what you copy (text or a picture) on one device lands on the other, when
   "Share clipboard" is on for that device on both sides. Password managers' copies are skipped. On the
   phone, Android only allows reading the clipboard in the foreground, so it sends with the "Send
@@ -201,8 +209,8 @@ The signing keys stay outside the repo; the script's header says which files it 
 - Windows asks once to allow Bun Connect through the firewall. Allow it on **private** networks.
 - Public Wi-Fi often blocks devices from talking to each other. Use a phone hotspot, or Pair → **No
   shared Wi-Fi?**, instead.
-- The remote can't type into windows running as administrator unless Bun Connect does too (Windows
-  blocks it).
+- The phone's remote and another PC's **Control** can't type into windows running as administrator
+  unless Bun Connect does too (Windows blocks it).
 - Sound, mic and printing on the PC are Windows-only for now. The camera is not yet a webcam device
   that Zoom/Teams list (planned: Windows 11 virtual camera); share the camera window instead.
 - Nearby discovery and pairing use UDP port 29483 and TCP port 47800 on private networks.
