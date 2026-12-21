@@ -42,8 +42,9 @@ USE YOUR PHONE AS A REMOTE
 • A Deck of your own buttons, with ready-made pages for meetings and browsers
 • Voice typing: speak on the phone and the text appears on the PC
 
-SEE AND USE THE PC FROM THE PHONE
+SEE AND USE A PC FROM YOUR PHONE OR ANOTHER PC
 • The PC screen live on the phone: tap to click, drag, pinch to zoom, scroll and type
+• Use one Windows PC from another: see its screen in a window and work it with your own mouse and keyboard (that PC asks first)
 
 SHARE MORE
 • Shared clipboard: copy on one device, paste on the other, text and pictures (password manager copies are skipped)
@@ -64,7 +65,7 @@ PRIVATE BY DESIGN
 • Each device asks before it may control the PC, read the clipboard, see photos or notifications
 • Free and open source (MIT): https://github.com/riteshintro/BunConnect
 
-You also need the free Bun Connect app on your Android phone (Android 11 or later): get it from https://riteshintro.github.io/BunConnect/
+For the phone features, you also need the free Bun Connect app on your Android phone (Android 11 or later): get it from https://riteshintro.github.io/BunConnect/
 
 ## What's new in this version
 
@@ -89,7 +90,7 @@ You also need the free Bun Connect app on your Android phone (Android 11 or late
 - Light on memory: about 35 MB of RAM while it waits in the tray
 - Send files and folders between phone and PC over Wi-Fi, any size
 - Phone as touchpad, keyboard, media remote and presentation clicker
-- See and control the PC screen from the phone
+- See and control the PC screen from the phone, or use one Windows PC from another
 - Shared clipboard for text and pictures
 - Phone notifications on the PC, with replies
 - Top notch: drop files to send, drag received files out
