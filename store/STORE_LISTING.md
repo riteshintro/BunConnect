@@ -68,6 +68,10 @@ You also need the free Bun Connect app on your Android phone (Android 11 or late
 
 ## What's new in this version
 
+0.2.3:
+• New: control another PC from this one. On a paired Windows PC's page, the Control tile shows that PC's screen in your window, and your mouse, scroll wheel and keyboard work it. That PC asks its user first.
+• Still light on your PC: about 35 MB of memory while it waits in the tray, a fraction of the 130–180 MB the old version used.
+
 0.2.1 (Submission 4):
 • Still light on your PC: about 35 MB of memory while it waits in the tray, a fraction of the 130–180 MB the old version used.
 • A long chat message no longer stretches the window's content past its edges.
