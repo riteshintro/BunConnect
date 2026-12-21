@@ -8,6 +8,7 @@ mod dialogs;
 mod jobs;
 mod main_view;
 mod notch;
+mod screen;
 mod store;
 mod sys;
 #[cfg(windows)]
@@ -118,6 +119,9 @@ fn start(cx: &mut App, data_dir: PathBuf, args: Vec<String>, tx: UnboundedSender
     ui::apply_theme(None, cx);
     cx.bind_keys([KeyBinding::new("ctrl-v", main_view::PasteFiles, None)]);
     cx.on_action(|_: &main_view::PasteFiles, cx| main_view::paste(cx));
+    // On another PC's screen (screen.rs) these keys are for that PC, not this app. Bound after
+    // the ones they override: of two bindings as deep, the later wins.
+    cx.bind_keys(["tab", "shift-tab", "ctrl-c", "ctrl-v"].map(|k| KeyBinding::new(k, NoAction, Some("Screen"))));
     // A system notification clicked: back to the app.
     cx.on_system_notification_response(|r, cx| {
         let peer = r.tag.strip_prefix("chat:").map(str::to_string);

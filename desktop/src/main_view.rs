@@ -2,6 +2,7 @@
 //! settings, its files, or the chat), and the dialogs over it.
 
 use crate::dialogs::{self, Confirm, Dlg};
+use crate::screen::ScreenView;
 use crate::store::{finished, ChatMsg, HistoryItem, Panel, Peer, Store, Toast, ToastAct, ToastKind, Transfer};
 use crate::ui::{self, icon, muted, Shad, Weight};
 use crate::shell;
@@ -101,6 +102,8 @@ pub struct MainView {
     offer_always: bool,
     /// A history row pressed: where, and its file (a drag from it drags the file out).
     press: Option<(Point<Pixels>, String)>,
+    /// Another PC's screen, in place of the devices.
+    screen: Option<(Entity<ScreenView>, Subscription)>,
     _subs: Vec<Subscription>,
 }
 
@@ -173,6 +176,7 @@ impl MainView {
             dlg_sub: None,
             offer_always: false,
             press: None,
+            screen: None,
             _subs: subs,
         }
     }
@@ -368,6 +372,26 @@ impl MainView {
         } else if self.dialog.is_some() {
             self.close(window, cx);
         }
+    }
+
+    fn open_screen(&mut self, peer: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        let v = cx.new(|cx| ScreenView::new(peer, name, window, cx));
+        let sub = cx.subscribe_in(&v, window, |this, _, _: &DismissEvent, window, cx| this.close_screen(window, cx));
+        self.screen = Some((v, sub));
+        cx.notify();
+    }
+
+    fn close_screen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((v, _)) = self.screen.take() {
+            for i in v.update(cx, |v, _| v.take_images()) {
+                let _ = window.drop_image(i);
+            }
+        }
+        if window.is_fullscreen() {
+            window.toggle_fullscreen();
+        }
+        window.focus(&self.focus, cx);
+        cx.notify();
     }
 
     // ------------------------------------------------------------------ title bar and sidebar
@@ -592,6 +616,17 @@ impl MainView {
             },
         ];
         if !p.phone() {
+            if p.platform == "windows" {
+                let (id, name) = (p.id.clone(), p.name.clone());
+                tiles.push(Tile {
+                    label: "Control",
+                    sub: "Use its screen from here".into(),
+                    icon: "screen-share",
+                    badge: 0,
+                    offline: false,
+                    act: Rc::new(move |this, window, cx| this.open_screen(id.clone(), name.clone(), window, cx)),
+                });
+            }
             return tiles; // PC and PC
         }
         let count = s.notifs.iter().filter(|x| x.peer == p.id).count();
@@ -1422,7 +1457,9 @@ impl MainView {
         }
         if let Some((peer, what)) = s.asks.first().cloned() {
             let name = s.peer(&peer).map_or("this device".to_string(), |p| p.name.clone());
+            let pc = s.peer(&peer).is_some_and(|p| !p.phone());
             let text = match what.as_str() {
+                "control" if pc => "control this PC: see and use its screen, mouse, keyboard, media, links, the clipboard and its sound".to_string(),
                 "control" => "control this PC: see and use its screen, mouse, keyboard, media, links, the clipboard, its sound, and using the phone's mic and camera".to_string(),
                 "print" => "print on this PC's printers".into(),
                 "clipboard" => "share clipboards with this device. Turn on “Share clipboard” for it on both devices".into(),
@@ -1691,9 +1728,12 @@ impl Render for MainView {
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| this.drop_files(None, paths, cx)))
             .child(self.title_bar(s, maximized, cx))
-            // min_w_0: text measures as one unwrapped line for its minimum width, so without it a long chat
-            // message holds this column at 1152 px, past the edges of a narrower window.
-            .child(div().flex().flex_1().min_h_0().justify_center().child(v_flex().flex_1().min_w_0().min_h_0().max_w(px(1152.)).px_6().pt_5().pb_10().gap_5().child(content)))
+            .child(match &self.screen {
+                Some((v, _)) => div().flex_1().min_h_0().child(v.clone()),
+                // min_w_0: text measures as one unwrapped line for its minimum width, so without it a long chat
+                // message holds this column at 1152 px, past the edges of a narrower window.
+                None => div().flex().flex_1().min_h_0().justify_center().child(v_flex().flex_1().min_w_0().min_h_0().max_w(px(1152.)).px_6().pt_5().pb_10().gap_5().child(content)),
+            })
             .children(self.user_dialog(s, cx))
             .children(self.core_dialog(s, main_open, cx))
             .children(self.cam_view(s, window.viewport_size()))

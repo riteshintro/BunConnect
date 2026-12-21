@@ -113,6 +113,12 @@ pub fn data_dir() -> Option<PathBuf> {
     CORE.get().map(|c| c.data_dir.clone())
 }
 
+/// A feature message nobody waits for, sent now, so in order with the ones before it (each `call`
+/// runs on its own task, and two can overtake each other). The PC's remote screen uses it.
+pub fn notify(peer: &str, v: Value) -> R<()> {
+    CORE.get().ok_or("Not started")?.node.notify(peer, v)
+}
+
 // ---------------------------------------------------------------- what features.rs uses
 
 pub(crate) fn emit_ui<S: Serialize>(v: S) {
