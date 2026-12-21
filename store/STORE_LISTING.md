@@ -68,9 +68,11 @@ You also need the free Bun Connect app on your Android phone (Android 11 or late
 
 ## What's new in this version
 
-0.2.3:
+0.2.3 (Submission 5, in place of 0.2.2.0, which never went live):
 • New: control another PC from this one. On a paired Windows PC's page, the Control tile shows that PC's screen in your window, and your mouse, scroll wheel and keyboard work it. That PC asks its user first.
 • Still light on your PC: about 35 MB of memory while it waits in the tray, a fraction of the 130–180 MB the old version used.
+• Phones running Bun Connect 0.2.2 or later show up on your PC by their own name, such as "realme 9", instead of "Android phone".
+• The phone app's remote for your PC is tidier: its tools are grouped as cards on the PC's page, and each opens with the rest of its group at the top.
 
 0.2.1 (Submission 4):
 • Still light on your PC: about 35 MB of memory while it waits in the tray, a fraction of the 130–180 MB the old version used.
