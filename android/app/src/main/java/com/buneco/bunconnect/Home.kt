@@ -100,6 +100,7 @@ fun App() {
         Box(Modifier.fillMaxSize().background(cs.background)) {
             Home()
             m.peer(m.openDev)?.let { DeviceScreen(it) }
+            m.peer(m.devSettings)?.let { DeviceSettings(it) }
             m.peer(m.filesFor)?.let { PhoneFiles(it) }
             m.peer(m.chat)?.let { Conversation(it) }
             m.peer(m.pcFilesFor)?.let { PcFiles(it) }
@@ -257,45 +258,50 @@ private fun androidx.compose.foundation.layout.RowScope.Chip(label: String, icon
 // ---------------------------------------------------------------- a device's own screen
 
 class Tile(
-    val label: String, val sub: String, val icon: ImageVector, val badge: Int? = null,
+    val label: String, val icon: ImageVector,
     /** Running right now (PC sound playing, …). */
     val active: Boolean = false,
-    /** Still useful while the device is offline (its saved files and messages). */
+    /** Still useful while the device is offline (Power can wake it). */
     val offline: Boolean = false,
     val onClick: () -> Unit,
 )
 
-/** What this phone can do with `p`, as tiles on its screen. */
-private fun tilesFor(p: Peer): List<Tile> {
+/** What this phone can do with PC `p`, in the groups its screen shows (the remote's tools open with
+ *  the rest of their group above them, Remote.kt GROUPS). */
+private fun groupsFor(p: Peer): List<Pair<String, List<Tile>>> {
     val m = Model
-    val n = m.unread[p.id] ?: 0
-    val chat = Tile("Chat", if (n > 0) "$n new" else "Messages", Lucide.MessageSquare, n, offline = true) { m.openChat(p.id) }
-    val w = m.transfers.count { it.incoming && it.state == "offered" && it.peer == p.id }
-    val files = Tile("Files", if (w > 0) "$w waiting" else "Send and history", Lucide.Files, w, offline = true) { m.filesFor = p.id }
-    if (p.phone) return listOf(files, chat) // phone and phone
     fun rem(tab: String): () -> Unit = { m.remote = p.id to tab }
-    val on = m.listening == p.id
     return listOf(
-        files,
-        chat,
-        Tile("Remote", "Mouse, keys, slides", Lucide.MousePointer2, onClick = rem("pad")),
-        Tile("PC sound", if (on) "Playing here" else "Play it here", Lucide.Volume2, active = on) { m.toggleListen(p) },
-        Tile("Scan", "Type codes on PC", Lucide.ScanLine, onClick = rem("scan")),
-        Tile("Cam & mic", "Use them on the PC", Lucide.Camera, onClick = rem("cam")),
-        Tile("Media", "Play, skip, volume", Lucide.Music, onClick = rem("media")),
-        Tile("Clipboard", "Copy text to PC", Lucide.ClipboardCopy) {
-            m.clipFor = p.id
-            // Start with what's on the phone's clipboard (readable now: the app is on screen).
-            m.scope.launch { runCatching { (android("op" to "clip_get") as? String)?.takeIf { it.isNotEmpty() }?.let { m.clipText = it } } }
-        },
-        Tile("Print", "On its printers", Lucide.Printer) {
-            m.toast("Turn on Bun Connect under Print services. Then print from any app and pick your PC's printer.", long = true)
-            m.act { android("op" to "print_settings") }
-        },
-        Tile("PC files", "Browse and download", Lucide.FolderOpen) { m.pcFilesFor = p.id },
-        Tile("Doc scan", "Pages to PDF on PC", Lucide.FileText) { m.docFor = p.id },
-        Tile("PC screen", "See and use it", Lucide.MonitorSmartphone) { m.screenFor = p.id },
-        Tile("Power", if (p.online) "Lock, sleep, shut down" else "Wake it up", Lucide.Power, offline = true) { m.powerFor = p.id },
+        "Control the PC" to listOf(
+            Tile("Touchpad", Lucide.MousePointer2, onClick = rem("pad")),
+            Tile("Keyboard", Lucide.Keyboard, onClick = rem("keys")),
+            Tile("Voice typing", Lucide.AudioLines, onClick = rem("voice")),
+            Tile("PC screen", Lucide.MonitorSmartphone) { m.screenFor = p.id },
+        ),
+        "Present & play" to listOf(
+            Tile("Slides", Lucide.Presentation, onClick = rem("present")),
+            Tile("Media", Lucide.Music, onClick = rem("media")),
+            Tile("Deck", Lucide.LayoutGrid, onClick = rem("deck")),
+            Tile("PC sound", Lucide.Volume2, active = m.listening == p.id) { m.toggleListen(p) },
+        ),
+        "Phone as a tool" to listOf(
+            Tile("Camera & mic", Lucide.Camera, onClick = rem("cam")),
+            Tile("Scan codes", Lucide.ScanLine, onClick = rem("scan")),
+            Tile("Doc scan", Lucide.FileText) { m.docFor = p.id },
+            Tile("Clipboard", Lucide.ClipboardCopy) {
+                m.clipFor = p.id
+                // Start with what's on the phone's clipboard (readable now: the app is on screen).
+                m.scope.launch { runCatching { (android("op" to "clip_get") as? String)?.takeIf { it.isNotEmpty() }?.let { m.clipText = it } } }
+            },
+        ),
+        "On the PC" to listOf(
+            Tile("PC files", Lucide.FolderOpen) { m.pcFilesFor = p.id },
+            Tile("Print", Lucide.Printer) {
+                m.toast("Turn on Bun Connect under Print services. Then print from any app and pick your PC's printer.", long = true)
+                m.act { android("op" to "print_settings") }
+            },
+            Tile("Power", Lucide.Power, offline = true) { m.powerFor = p.id },
+        ),
     )
 }
 
@@ -320,18 +326,47 @@ private fun DeviceScreen(p: Peer) {
                         Status(p, kind = true)
                     }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionLabel(if (p.phone) "Use the phone" else "Use the PC")
-                    TileGrid(tilesFor(p), p.online)
+                // Files and Chat keep their history, so they open while the device is offline too.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        Btn("Files", { m.filesFor = p.id }, Modifier.fillMaxWidth(), icon = Lucide.Files, height = 52.dp, fontSize = 15.sp, shape = RoundedCornerShape(14.dp))
+                        Badge(m.transfers.count { it.incoming && it.state == "offered" && it.peer == p.id }, Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    }
+                    Box(Modifier.weight(1f)) {
+                        Btn("Chat", { m.openChat(p.id) }, Modifier.fillMaxWidth(), kind = Kind.Secondary, icon = Lucide.MessageSquare, height = 52.dp, fontSize = 15.sp, shape = RoundedCornerShape(14.dp))
+                        Badge(m.unread[p.id], Modifier.align(Alignment.TopEnd).padding(6.dp))
+                    }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionLabel("Settings")
-                    Group {
-                        SwitchRow("Accept files without asking", null, p.autoAccept, { on -> m.act { api("set_auto_accept", "id" to p.id, "on" to on) } }, first = true)
-                        if (!p.phone) for ((what, label) in PERMS) SwitchRow(label, null, what in p.allow, { on -> m.setPerm(p, what, on) })
-                        GroupRow(modifier = Modifier.clickable(role = Role.Button) { m.forget(p) }) {
-                            Text("Remove device", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = cs.error)
-                        }
+                if (!p.phone) for ((title, tiles) in groupsFor(p)) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SectionLabel(title)
+                    TileGrid(tiles, p.online)
+                }
+                Group {
+                    GroupRow(first = true, modifier = Modifier.clickable(role = Role.Button) { m.devSettings = p.id }) {
+                        Icon(Lucide.Settings, null, Modifier.size(20.dp), tint = cs.mutedFg)
+                        Text(if (p.phone) "Settings for this phone" else "Settings for this PC", Modifier.weight(1f), fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Icon(Lucide.ChevronRight, null, Modifier.size(20.dp), tint = cs.mutedFg)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A device's own settings: what it may do here, and removing it. */
+@Composable
+private fun DeviceSettings(p: Peer) {
+    val m = Model
+    FullScreen({ m.devSettings = null }) {
+        Centered(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                BackLink(p.name) { m.devSettings = null }
+                Text("Settings", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                Group {
+                    SwitchRow("Accept files without asking", null, p.autoAccept, { on -> m.act { api("set_auto_accept", "id" to p.id, "on" to on) } }, first = true)
+                    if (!p.phone) for ((what, label) in PERMS) SwitchRow(label, null, what in p.allow, { on -> m.setPerm(p, what, on) })
+                    GroupRow(modifier = Modifier.clickable(role = Role.Button) { m.forget(p) }) {
+                        Text("Remove device", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = cs.error)
                     }
                 }
             }
@@ -346,32 +381,31 @@ fun BackLink(label: String, onClick: () -> Unit) =
 
 @Composable
 private fun TileGrid(tiles: List<Tile>, online: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        for (row in tiles.chunked(3)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (row in tiles.chunked(4)) Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (t in row) {
                 val enabled = online || t.offline
-                Box(
-                    Modifier.weight(1f).fillMaxHeight().heightIn(min = 96.dp).clip(RoundedCornerShape(16.dp))
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().heightIn(min = 88.dp).clip(RoundedCornerShape(16.dp))
                         .border(1.dp, if (t.active) Blue500 else cs.outline, RoundedCornerShape(16.dp))
                         .background(if (t.active) Blue500.copy(alpha = 0.1f) else cs.card)
                         .clickable(enabled = enabled, role = Role.Button, onClick = t.onClick)
                         .alpha(if (enabled) 1f else 0.45f)
-                        .padding(12.dp),
+                        .padding(horizontal = 4.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp), // icons in a row line up when a label wraps
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Box(
-                            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(if (t.active) Blue500.copy(alpha = 0.2f) else cs.muted),
-                            contentAlignment = Alignment.Center,
-                        ) { Icon(t.icon, null, Modifier.size(18.dp), tint = if (t.active) cs.blue else cs.onSurface) }
-                        Column {
-                            Text(t.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.sub, fontSize = 11.sp, lineHeight = 15.sp, color = if (t.active) cs.blue else cs.mutedFg)
-                        }
-                    }
-                    Badge(t.badge, Modifier.align(Alignment.TopEnd))
+                    Box(
+                        Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(if (t.active) Blue500.copy(alpha = 0.2f) else cs.muted),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(t.icon, null, Modifier.size(20.dp), tint = if (t.active) cs.blue else cs.onSurface) }
+                    Text(
+                        t.label, fontSize = 12.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, color = if (t.active) cs.blue else cs.onSurface,
+                    )
                 }
             }
-            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
         }
     }
 }

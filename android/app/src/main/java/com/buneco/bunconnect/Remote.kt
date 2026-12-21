@@ -8,7 +8,6 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -20,16 +19,18 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.rememberSliderState
@@ -52,6 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,18 +72,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
-private val TABS = listOf(
-    Triple("pad", "Mouse", Lucide.MousePointer2),
-    Triple("keys", "Keys", Lucide.Keyboard),
-    Triple("voice", "Voice", Lucide.AudioLines),
-    Triple("media", "Media", Lucide.Music),
-    Triple("present", "Slides", Lucide.Presentation),
-    Triple("deck", "Deck", Lucide.LayoutGrid),
-    Triple("scan", "Scan", Lucide.ScanLine),
-    Triple("cam", "Cam/Mic", Lucide.Camera),
+/** The remote's tools in the groups the PC's screen shows them in (Home.kt groupsFor): a tool opens
+ *  with the rest of its group above it. */
+private val GROUPS = listOf(
+    "Control the PC" to listOf(
+        Triple("pad", "Touchpad", Lucide.MousePointer2), Triple("keys", "Keyboard", Lucide.Keyboard),
+        Triple("voice", "Voice", Lucide.AudioLines), Triple("screen", "Screen", Lucide.MonitorSmartphone),
+    ),
+    "Present & play" to listOf(
+        Triple("present", "Slides", Lucide.Presentation), Triple("media", "Media", Lucide.Music),
+        Triple("deck", "Deck", Lucide.LayoutGrid), Triple("sound", "PC sound", Lucide.Volume2),
+    ),
+    "Phone as a tool" to listOf(Triple("cam", "Cam & mic", Lucide.Camera), Triple("scan", "Scan codes", Lucide.ScanLine)),
 )
 
-/** Full-screen phone remote for a PC, opened on `initial` (else the last tab used). */
+/** Full-screen phone remote for a PC, opened on `initial` (else the last tool used). */
 @Composable
 fun Remote(p: Peer, initial: String?) {
     val m = Model
@@ -102,13 +107,35 @@ fun Remote(p: Peer, initial: String?) {
     }
     val send = rememberSender(p.id)
     val close = { m.remote = null }
+    val (group, tools) = GROUPS.firstOrNull { (_, t) -> t.any { it.first == tab } } ?: GROUPS[0]
     FullScreen(close) {
-        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconBtn(Lucide.ArrowLeft, "Back", close, size = 40.dp)
-            Text(p.name, Modifier.weight(1f), fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!p.online) Text("Offline", fontSize = 12.sp, color = cs.error)
+        TopBar(group, if (p.online) p.name else "${p.name} · Offline", close)
+        Row(
+            Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                .border(1.dp, cs.outline, RoundedCornerShape(16.dp)).background(cs.card).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for ((id, label, icon) in tools) {
+                val on = tab == id
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (on) cs.primary else Color.Transparent)
+                        .selectable(on, role = Role.Tab) {
+                            if (id != "screen") tab = id
+                            else { // the PC screen is a screen of its own
+                                m.remote = null
+                                m.screenFor = p.id
+                            }
+                        }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val c = if (on) cs.onPrimary else cs.onSurface
+                    Icon(icon, null, Modifier.size(18.dp), tint = c)
+                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = c, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
-        HorizontalDivider(color = cs.outline)
         Column(Modifier.weight(1f).fillMaxWidth().padding(12.dp)) {
             if (state != "ok") Column(
                 Modifier.fillMaxSize(),
@@ -118,28 +145,28 @@ fun Remote(p: Peer, initial: String?) {
                 Muted(if (state == "wait") "Connecting…" else state, Modifier.widthIn(max = 320.dp), size = 14.sp, align = TextAlign.Center)
                 if (state != "wait") Btn("Try again", { tries++ })
             } else when (tab) {
-                "pad" -> Touchpad(send)
                 "keys" -> Keys(send)
                 "voice" -> Voice(send)
                 "media" -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { MediaPanel(p.id, Modifier.widthIn(max = 320.dp)) }
                 "present" -> Slides(send)
+                "deck" -> Deck(send, p.id)
+                "sound" -> PcSound(p)
                 "scan" -> Scan(send)
                 "cam" -> CamMic(p)
-                else -> Deck(send, p.id)
+                else -> Touchpad(send)
             }
         }
-        HorizontalDivider(color = cs.outline)
-        Row(Modifier.fillMaxWidth()) {
-            for ((id, label, icon) in TABS) Column(
-                Modifier.weight(1f).clickable(role = Role.Tab) { tab = id }.padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                val c = if (tab == id) cs.primary else cs.mutedFg
-                Icon(icon, null, Modifier.size(20.dp), tint = c)
-                Text(label, fontSize = 10.sp, color = c, maxLines = 1)
-            }
-        }
+    }
+}
+
+/** The PC's sound on this phone (also a tile on the PC's screen). */
+@Composable
+private fun PcSound(p: Peer) {
+    val on = Model.listening == p.id
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+        Icon(Lucide.Volume2, null, Modifier.size(48.dp), tint = if (on) cs.blue else cs.mutedFg)
+        Muted(if (on) "The PC's sound is playing on this phone." else "Hear what the PC plays on this phone.", Modifier.widthIn(max = 320.dp), size = 14.sp, align = TextAlign.Center)
+        Btn(if (on) "Stop" else "Play it here", { Model.toggleListen(p) }, kind = if (on) Kind.Outline else Kind.Primary, height = 48.dp)
     }
 }
 
@@ -393,6 +420,8 @@ private val READY = listOf(
         ),
     ),
 )
+/** Icons of the ready-made pages; your own get the grid. */
+private val PAGE_ICON = mapOf("Media" to Lucide.Music, "Meetings" to Lucide.Users, "Browser" to Lucide.Globe, "Windows" to Lucide.Monitor)
 private val KIND_HINT = mapOf(
     "keys" to "Keys, joined with + (ctrl+shift+esc, win+d, alt+f4)",
     "open" to "A web address or a file/app path on the PC",
@@ -474,13 +503,31 @@ private fun Deck(send: Sender, peer: String) {
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionLabel("Deck pages") { Btn("New page", { pageForm = "" to "" }, kind = Kind.Ghost, icon = Lucide.Plus, height = 32.dp, fontSize = 13.sp) }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             pages.forEachIndexed { i, p ->
-                Btn(p.name, { savePages(pages, i) }, kind = if (i == page) Kind.Primary else Kind.Outline, height = 32.dp, fontSize = 13.sp, shape = RoundedCornerShape(50))
+                val on = i == page
+                Column(
+                    Modifier.width(124.dp).height(96.dp).clip(RoundedCornerShape(16.dp))
+                        .border(if (on) 2.dp else 1.dp, if (on) cs.primary else cs.outline, RoundedCornerShape(16.dp))
+                        .background(cs.card).selectable(on, role = Role.Tab) { savePages(pages, i) }.padding(12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(cs.muted), contentAlignment = Alignment.Center) {
+                        Icon(PAGE_ICON[p.name] ?: Lucide.LayoutGrid, null, Modifier.size(18.dp))
+                    }
+                    Column {
+                        Text(p.name, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Muted(if (p.items.size == 1) "1 button" else "${p.items.size} buttons", maxLines = 1)
+                    }
+                }
             }
-            Btn("Page", { pageForm = "" to "" }, kind = Kind.Ghost, icon = Lucide.Plus, height = 32.dp, fontSize = 13.sp, shape = RoundedCornerShape(50))
         }
-        Grid(items.indices.toList() + if (editing) listOf(-1) else emptyList(), 3) { i, mod ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(pages.getOrNull(page)?.name ?: "", Modifier.weight(1f), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Btn(if (editing) "Done" else "Edit buttons", { editing = !editing }, kind = if (editing) Kind.Primary else Kind.Outline, height = 36.dp, fontSize = 13.sp, shape = RoundedCornerShape(50))
+        }
+        Grid(items.indices.toList() + listOf(-1), 3) { i, mod ->
             if (i < 0) Btn("Add", { form = Form(-1, "", "keys", "") }, mod.dashed(cs.outline, 10.dp), kind = Kind.Ghost, icon = Lucide.Plus, height = 80.dp)
             else {
                 val d = items[i]
@@ -488,7 +535,6 @@ private fun Deck(send: Sender, peer: String) {
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
-            Btn(if (editing) "Done" else "Edit buttons", { editing = !editing }, kind = Kind.Ghost, height = 32.dp)
             if (!editing) Btn("Share page", ::share, kind = Kind.Ghost, height = 32.dp)
             if (editing && pages.size > 1) Btn("Delete page", {
                 savePages(pages.filterIndexed { i, _ -> i != page }, maxOf(0, page - 1))

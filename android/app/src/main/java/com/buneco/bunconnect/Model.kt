@@ -144,6 +144,8 @@ object Model {
 
     // What's open, newest on top (the React app's full-screen views and dialogs).
     var openDev by mutableStateOf<String?>(null)
+    /** The device whose own settings are open (behind the row at the end of its screen). */
+    var devSettings by mutableStateOf<String?>(null)
     var filesFor by mutableStateOf<String?>(null)
     var chat by mutableStateOf<String?>(null)
     var remote by mutableStateOf<Pair<String, String?>?>(null)

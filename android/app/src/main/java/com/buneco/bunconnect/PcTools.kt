@@ -64,7 +64,7 @@ import java.util.Locale
 
 /** Header of a phone full screen: Back, title, optional line under it. */
 @Composable
-private fun TopBar(title: String, sub: String?, onBack: () -> Unit) {
+fun TopBar(title: String, sub: String?, onBack: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         IconBtn(Lucide.ChevronLeft, "Back", onBack)
         Column(Modifier.weight(1f)) {
