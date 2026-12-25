@@ -833,7 +833,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "bun-connect-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "if-addrs",
  "rcgen",
@@ -847,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "bunc-desktop"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "base64 0.23.1",
  "bunc-shell",
@@ -866,7 +866,7 @@ dependencies = [
 
 [[package]]
 name = "bunc-shell"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "arboard",
  "base64 0.23.1",

@@ -69,6 +69,11 @@ For the phone features, you also need the free Bun Connect app on your Android p
 
 ## What's new in this version
 
+0.2.4 (Submission 6):
+• Fixed: Ctrl+V works again in the chat and every other text box in the app.
+• New: paste a copied file or a screenshot into the top notch's chat to send it, as in the main window's chat.
+• Since 0.2.3: control another PC from this one. On a paired Windows PC's page, the Control tile shows that PC's screen in your window, and your mouse, scroll wheel and keyboard work it. That PC asks its user first.
+
 0.2.3 (Submission 5, in place of 0.2.2.0, which never went live):
 • New: control another PC from this one. On a paired Windows PC's page, the Control tile shows that PC's screen in your window, and your mouse, scroll wheel and keyboard work it. That PC asks its user first.
 • Still light on your PC: about 35 MB of memory while it waits in the tray, a fraction of the 130–180 MB the old version used.
