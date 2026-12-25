@@ -108,8 +108,18 @@ fn main() {
     gpui_kit::application().with_assets(gpui_kit::assets::AllAssets).run(move |cx| start(cx, data_dir, args, tx, rx, test));
 }
 
-fn start(cx: &mut App, data_dir: PathBuf, args: Vec<String>, tx: UnboundedSender<Msg>, rx: UnboundedReceiver<Msg>, test: bool) {
+/// The order matters: of two bindings as deep, the later wins, and one without a context counts as
+/// the deepest.
+fn bind_keys(cx: &mut App) {
+    // Before the text boxes' own Ctrl+V (bound by init), or nothing could be pasted into them.
+    cx.bind_keys([KeyBinding::new("ctrl-v", main_view::PasteFiles, None)]);
     gpui_kit::init(cx);
+    // On another PC's screen (screen.rs) these keys are for that PC, not this app.
+    cx.bind_keys(["tab", "shift-tab", "ctrl-c", "ctrl-v"].map(|k| KeyBinding::new(k, NoAction, Some("Screen"))));
+}
+
+fn start(cx: &mut App, data_dir: PathBuf, args: Vec<String>, tx: UnboundedSender<Msg>, rx: UnboundedReceiver<Msg>, test: bool) {
+    bind_keys(cx);
     if !test {
         cx.set_app_identity("com.buneco.bunconnect", "Bun Connect");
     }
@@ -117,11 +127,7 @@ fn start(cx: &mut App, data_dir: PathBuf, args: Vec<String>, tx: UnboundedSender
     let store = cx.new(|cx| Store::new(data_dir.clone(), cx));
     cx.set_global(Shell { store: store.clone(), tx: tx.clone(), main: None, notch: None, data_dir: data_dir.clone(), test });
     ui::apply_theme(None, cx);
-    cx.bind_keys([KeyBinding::new("ctrl-v", main_view::PasteFiles, None)]);
     cx.on_action(|_: &main_view::PasteFiles, cx| main_view::paste(cx));
-    // On another PC's screen (screen.rs) these keys are for that PC, not this app. Bound after
-    // the ones they override: of two bindings as deep, the later wins.
-    cx.bind_keys(["tab", "shift-tab", "ctrl-c", "ctrl-v"].map(|k| KeyBinding::new(k, NoAction, Some("Screen"))));
     // A system notification clicked: back to the app.
     cx.on_system_notification_response(|r, cx| {
         let peer = r.tag.strip_prefix("chat:").map(str::to_string);
@@ -279,4 +285,27 @@ fn send_pick(args: &[String], cx: &mut App) {
 
 pub fn data_dir(cx: &App) -> &Path {
     &cx.global::<Shell>().data_dir
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{KeyContext, Keystroke};
+
+    /// Ctrl+V in a text box is the box's own, not the app-wide "send the copied files".
+    #[test]
+    fn ctrl_v_pastes_into_text_boxes() {
+        gpui_kit::platform::headless().run(|cx| {
+            super::bind_keys(cx);
+            let keys = cx.key_bindings();
+            let first = |contexts: &[&str]| {
+                let stack: Vec<_> = contexts.iter().map(|c| KeyContext::parse(c).unwrap()).collect();
+                let (found, _) = keys.borrow().bindings_for_input(&[Keystroke::parse("ctrl-v").unwrap()], &stack);
+                found.first().map(|b| b.action().name().to_string())
+            };
+            assert_eq!(first(&["Input"]).as_deref(), Some("input::Paste"));
+            assert_eq!(first(&[]).as_deref(), Some("bunc::PasteFiles"));
+            assert_eq!(first(&["Screen"]), None);
+            cx.quit();
+        });
+    }
 }

@@ -804,6 +804,7 @@ impl Notch {
         let input = self.input.read(cx);
         let (empty, focused) = (input.value().trim().is_empty(), input.focus_handle(cx).is_focused(window));
         let (id, online) = (dev.id.clone(), dev.online);
+        let (st, id2, this) = (self.store.clone(), id.clone(), cx.weak_entity());
         v_flex()
             .button()
             .gap_2p5()
@@ -842,7 +843,13 @@ impl Notch {
                             .rounded_2xl()
                             .bg(zinc(900))
                             .when(focused, |d| d.shadow(vec![BoxShadow::new(px(0.), px(0.), zinc(600)).spread_radius(px(1.))]))
-                            .child(Textarea::new(&self.input).appearance(false).s13().text_color(zinc(50))),
+                            .child(Textarea::new(&self.input).appearance(false).s13().text_color(zinc(50)).on_paste(move |item, _, cx| {
+                                let took = online && st.update(cx, |s, cx| s.attach_pasted(&id2, item, cx));
+                                if took {
+                                    let _ = this.update(cx, |n, _| n.mine = true);
+                                }
+                                took
+                            })),
                     )
                     .child(
                         div()

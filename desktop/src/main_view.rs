@@ -1365,22 +1365,7 @@ impl MainView {
                         .px(px(6.))
                         .py(px(2.))
                         .on_paste(move |item, _, cx| {
-                            if !online {
-                                return false;
-                            }
-                            let Some(f) = Store::pasted_files(item) else { return false };
-                            let (st, id) = (st.clone(), id.clone());
-                            cx.spawn(async move |cx| {
-                                let r = f.await;
-                                cx.update(|cx| {
-                                    st.update(cx, |s, cx| match r {
-                                        Ok(paths) => s.attach(&id, paths, cx),
-                                        Err(e) => s.toast(Toast::err(e), cx),
-                                    })
-                                });
-                            })
-                            .detach();
-                            true
+                            online && st.update(cx, |s, cx| s.attach_pasted(&id, item, cx))
                         }),
                 )
             })

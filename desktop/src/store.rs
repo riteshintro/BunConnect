@@ -698,6 +698,21 @@ impl Store {
         .detach();
     }
 
+    /// Ctrl+V in a chat box: files or a picture go as `attach` does. False for text: the box takes it.
+    pub fn attach_pasted(&mut self, peer: &str, item: &ClipboardItem, cx: &mut Context<Self>) -> bool {
+        let Some(f) = Self::pasted_files(item) else { return false };
+        let peer = peer.to_string();
+        cx.spawn(async move |this, cx| {
+            let r = f.await;
+            let _ = this.update(cx, |s, cx| match r {
+                Ok(paths) => s.attach(&peer, paths, cx),
+                Err(e) => s.toast(Toast::err(e), cx),
+            });
+        })
+        .detach();
+        true
+    }
+
     /// Ctrl+V of files: what File Explorer copied, or a picture (a screenshot) saved as a file
     /// first. Nothing for a text paste.
     pub fn pasted_files(item: &ClipboardItem) -> Option<impl std::future::Future<Output = Result<Vec<String>, String>> + Send + 'static> {
