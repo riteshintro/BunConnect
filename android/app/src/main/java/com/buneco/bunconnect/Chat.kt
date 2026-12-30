@@ -25,8 +25,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -168,10 +170,18 @@ fun Conversation(p: Peer) {
                 textStyle = androidx.compose.material3.MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                 shape = RoundedCornerShape(22.dp),
             )
-            IconBtn(
-                Lucide.Send, "Send", { send() }, enabled = !busy && p.online && text.isNotBlank(),
-                tint = cs.onPrimary, background = cs.primary, shape = CircleShape,
-            )
+            FilledIconButton(
+                onClick = { send() },
+                enabled = !busy && p.online && text.isNotBlank(),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = cs.primary,
+                    contentColor = cs.onPrimary,
+                    disabledContainerColor = cs.surfaceVariant,
+                    disabledContentColor = cs.onSurfaceVariant,
+                ),
+            ) {
+                Icon(Lucide.Send, "Send", Modifier.size(20.dp))
+            }
         }
     }
 }

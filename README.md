@@ -15,9 +15,9 @@ another PC, chat, print, and more. No internet, no account, no cloud. Free and o
 
 All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect/releases).
 
-**New in 0.2.3:** use one Windows PC from another. On a paired PC's page, **Control** shows its screen
-in your window, and your mouse, scroll wheel and keyboard work it; that PC asks first. Since 0.2.0 both
-apps are rebuilt natively (Rust + GPUI on Windows, Kotlin on Android), and the PC app needs about 35 MB
+**New in 0.2.5:** the Android chat Send button is easier to see while you type. In the Windows top
+notch, select part of a chat message and press Ctrl+C, or use **Copy** for the whole message. Since
+0.2.0 both apps are rebuilt natively (Rust + GPUI on Windows, Kotlin on Android), and the PC app needs about 35 MB
 of memory in the tray instead of 130–180 MB. The 0.1.x code (Tauri + React) is on the
 [`tauri` branch](https://github.com/riteshintro/BunConnect/tree/tauri).
 

@@ -69,6 +69,9 @@ For the phone features, you also need the free Bun Connect app on your Android p
 
 ## What's new in this version
 
+0.2.5:
+• In the top notch's chat, drag to select part of a message and press Ctrl+C. Use Copy beside a message to copy it in full.
+
 0.2.4 (Submission 6):
 • Fixed: Ctrl+V works again in the chat and every other text box in the app.
 • New: paste a copied file or a screenshot into the top notch's chat to send it, as in the main window's chat.

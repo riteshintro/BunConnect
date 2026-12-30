@@ -114,6 +114,7 @@ fn bind_keys(cx: &mut App) {
     // Before the text boxes' own Ctrl+V (bound by init), or nothing could be pasted into them.
     cx.bind_keys([KeyBinding::new("ctrl-v", main_view::PasteFiles, None)]);
     gpui_kit::init(cx);
+    cx.bind_keys([KeyBinding::new("ctrl-c", gpui_kit::base::input::Copy, Some("NotchChat"))]);
     // On another PC's screen (screen.rs) these keys are for that PC, not this app.
     cx.bind_keys(["tab", "shift-tab", "ctrl-c", "ctrl-v"].map(|k| KeyBinding::new(k, NoAction, Some("Screen"))));
 }

@@ -7,6 +7,7 @@ use crate::shell;
 use crate::store::{finished, ChatMsg, Notif, Peer, Store, StoreEvent, Transfer};
 use crate::ui::{self, icon, Weight};
 use crate::Shell;
+use gpui_kit::base::{input::Copy, SelectableText, TextSelection, TextSelectionLayer};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::{h_flex, v_flex, Icon};
 use gpui_kit::prelude::FluentBuilder;
@@ -189,6 +190,7 @@ pub struct Notch {
     press: Option<(Point<Pixels>, String)>,
     /// The chat's messages, kept scrolled to the newest.
     chat_scroll: ScrollHandle,
+    chat_history_focus: FocusHandle,
     chat_len: usize,
     _subs: Vec<Subscription>,
 }
@@ -361,6 +363,7 @@ impl Notch {
             hover_task: None,
             press: None,
             chat_scroll: ScrollHandle::new(),
+            chat_history_focus: cx.focus_handle(),
             chat_len: 0,
             _subs: subs,
         }
@@ -789,17 +792,70 @@ impl Notch {
 
     fn chat_pane(&self, dev: &Peer, window: &Window, cx: &mut Context<Self>) -> Div {
         let msgs: Vec<ChatMsg> = self.store.read(cx).chats.get(&dev.id).map(|l| l.iter().rev().take(40).rev().cloned().collect()).unwrap_or_default();
-        let mut list = div().id("notch-chat").track_scroll(&self.chat_scroll).flex().flex_col().gap_1p5().max_h_56().min_h_16().overflow_y_scroll().pr_1();
+        let mut list = div()
+            .id("notch-chat")
+            .key_context("NotchChat")
+            .track_focus(&self.chat_history_focus)
+            .on_action(|_: &Copy, window, cx| {
+                let text = TextSelection::selected_text(window, cx);
+                if !text.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                }
+            })
+            .track_scroll(&self.chat_scroll)
+            .flex()
+            .flex_col()
+            .gap_1p5()
+            .max_h_56()
+            .min_h_16()
+            .overflow_y_scroll()
+            .pr_1();
         if msgs.is_empty() {
             list = list.child(div().m_auto().xs().text_color(zinc(500)).child(format!("No messages yet. Say hi to {}.", dev.name)));
         }
-        for m in &msgs {
+        for (i, m) in msgs.iter().enumerate() {
+            let id = match m.id {
+                Some(id) => format!("{}-message-{id}", dev.id),
+                None => format!("{}-unsaved-{}-{i}", dev.id, m.at),
+            };
             let b = div().max_w(relative(0.8)).px_3().py_1p5().rounded_2xl().s13().map(|d| if m.me { d.rounded_br(px(10.)).bg(blue()).text_color(white()) } else { d.rounded_bl(px(10.)).bg(zinc(800)).text_color(zinc(100)) });
             let b = match (&m.files, m.text.is_empty()) {
                 (Some(f), true) if !f.is_empty() => b.child(h_flex().gap_1p5().child(icon("file").size_3p5()).child(line(&f.join(", ")))),
-                _ => b.child(m.text.clone()),
+                (_, false) => b.cursor_text().child(
+                    SelectableText::new("text", m.text.clone())
+                        .document_order(i as u64)
+                        .selection_color(rgb(0x62a7ff).opacity(0.5).into()),
+                ),
+                _ => b,
             };
-            list = list.child(if m.me { h_flex().justify_end().child(b) } else { h_flex().child(b) });
+            let row = h_flex()
+                .id(SharedString::from(id))
+                .items_end()
+                .gap_1()
+                .when(m.me, |d| d.flex_row_reverse())
+                .child(b)
+                .when(!m.text.is_empty(), |d| {
+                    let text = m.text.clone();
+                    d.child(
+                        h_flex()
+                            .id("copy")
+                            .button()
+                            .flex_none()
+                            .h_7()
+                            .gap_1()
+                            .px_2()
+                            .rounded_full()
+                            .cursor_pointer()
+                            .xs()
+                            .text_color(zinc(400))
+                            .hover(|s| s.bg(zinc(900)).text_color(zinc(50)))
+                            .active(|s| s.bg(zinc(800)))
+                            .child(icon("copy").size_3p5())
+                            .child("Copy")
+                            .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))),
+                    )
+                });
+            list = list.child(row);
         }
         let input = self.input.read(cx);
         let (empty, focused) = (input.value().trim().is_empty(), input.focus_handle(cx).is_focused(window));
@@ -807,7 +863,9 @@ impl Notch {
         let (st, id2, this) = (self.store.clone(), id.clone(), cx.weak_entity());
         v_flex()
             .button()
+            .relative()
             .gap_2p5()
+            .child(div().absolute().child(TextSelectionLayer))
             .child(list)
             .when_some(self.err.as_ref(), |d, (e, _)| d.child(div().xs().text_color(red_text()).child(e.clone())))
             .child(
