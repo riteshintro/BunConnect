@@ -1,10 +1,11 @@
-//! The tray icon, on a thread of its own: click opens the window; its menu has Open and Quit.
+//! The tray icon, on a thread of its own: click opens the window; its menu has Open and Quit, and
+//! Stop while another device is a second screen of this PC.
 //! A hidden window gets its clicks, and Explorer's "TaskbarCreated" (Explorer restarted: add the
 //! icon again).
 
 use crate::Msg;
 use futures::channel::mpsc::UnboundedSender;
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering::Relaxed};
 use std::sync::OnceLock;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -15,7 +16,9 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 const CALLBACK: u32 = WM_APP + 1;
 const OPEN: usize = 1;
 const QUIT: usize = 2;
+const STOP_SCREEN: usize = 3;
 
+static SECOND_SCREEN: AtomicBool = AtomicBool::new(false);
 static TX: OnceLock<UnboundedSender<Msg>> = OnceLock::new();
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static TASKBAR_CREATED: AtomicU32 = AtomicU32::new(0);
@@ -39,6 +42,11 @@ pub fn create(tx: UnboundedSender<Msg>) {
             DispatchMessageW(&msg);
         }
     });
+}
+
+/// Whether a second screen is on.
+pub fn second_screen(on: bool) {
+    SECOND_SCREEN.store(on, Relaxed);
 }
 
 fn data(hwnd: HWND) -> NOTIFYICONDATAW {
@@ -97,6 +105,9 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 unsafe fn menu(hwnd: HWND) {
     let Ok(m) = CreatePopupMenu() else { return };
     let _ = AppendMenuW(m, MF_STRING, OPEN, w!("Open Bun Connect"));
+    if SECOND_SCREEN.load(Relaxed) {
+        let _ = AppendMenuW(m, MF_STRING, STOP_SCREEN, w!("Stop the second screen"));
+    }
     let _ = AppendMenuW(m, MF_SEPARATOR, 0, PCWSTR::null());
     let _ = AppendMenuW(m, MF_STRING, QUIT, w!("Quit"));
     let mut pt = POINT::default();
@@ -109,6 +120,9 @@ unsafe fn menu(hwnd: HWND) {
     match cmd {
         OPEN => send(Msg::ShowMain),
         QUIT => send(Msg::Quit),
+        STOP_SCREEN => {
+            let _ = crate::shell::call("second_screen_stop", serde_json::json!({}));
+        }
         _ => {}
     }
 }

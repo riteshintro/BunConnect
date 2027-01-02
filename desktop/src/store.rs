@@ -226,6 +226,12 @@ pub struct Store {
     /// A phone playing this PC's sound / a phone's mic playing here.
     pub listen: Option<String>,
     pub mic: Option<String>,
+    /// The device that is this PC's second screen now.
+    pub second: Option<String>,
+    /// The second screen needs its driver first: say so.
+    pub second_setup: bool,
+    /// PCs that want this one as their second screen: waiting for a yes.
+    pub second_asks: Vec<String>,
     /// A phone's camera, full window, and frames the window must let go of.
     pub cam: Option<(String, Arc<RenderImage>)>,
     pub cam_old: Vec<Arc<RenderImage>>,
@@ -292,6 +298,9 @@ impl Store {
             send_pick: vec![],
             listen: None,
             mic: None,
+            second: None,
+            second_setup: false,
+            second_asks: vec![],
             cam: None,
             cam_old: vec![],
             cam_hidden: None,
@@ -501,6 +510,23 @@ impl Store {
                 if let Some(e) = v["err"].as_str() {
                     self.toast(Toast::err(format!("{}: {e}", if mic { "Phone mic" } else { "PC sound" })), cx);
                 }
+            }
+            "second_screen" => {
+                self.second = v["peer"].as_str().map(String::from);
+                #[cfg(windows)]
+                crate::tray::second_screen(self.second.is_some());
+            }
+            "second_screen_setup" => self.second_setup = true,
+            "display_open" => {
+                let p = s("peer");
+                if !self.second_asks.contains(&p) {
+                    self.second_asks.push(p);
+                }
+            }
+            "display_closed" => {
+                let (p, name) = (s("peer"), self.peer(&s("peer")).map_or("the other PC".to_string(), |p| p.name.clone()));
+                self.second_asks.retain(|x| *x != p);
+                self.toast(Toast::info(format!("The second screen was stopped on {name}.")), cx);
             }
             "cam" => self.on_cam(s("peer"), v["d"].as_str().map(str::to_string), cx),
             "transfer" => {
@@ -786,6 +812,23 @@ impl Store {
         let (id, name) = (peer.id.clone(), peer.name.clone());
         self.run("ext_request", json!({"peer": peer.id, "v": {"op": "ring"}}), cx, move |s, _, cx| {
             s.toast(Toast::info(format!("Ringing {name} for 30 seconds")).act(ToastAct::StopRing(id)), cx);
+        });
+    }
+
+    /// Make a device this PC's second screen, or stop that.
+    pub fn second_screen(&mut self, peer: &str, cx: &mut Context<Self>) {
+        if self.second.as_deref() == Some(peer) {
+            return self.fire("second_screen_stop", json!({}), cx);
+        }
+        let (peer, name) = (peer.to_string(), self.peer(peer).map_or("the device".to_string(), |p| p.name.clone()));
+        self.run("second_screen", json!({}), cx, move |s, v, cx| {
+            if v["missing"].is_string() {
+                s.second_setup = true;
+                return cx.notify();
+            }
+            s.run("second_screen_open", json!({"peer": peer}), cx, move |s, _, cx| {
+                s.toast(Toast::info(format!("Look at {name}")).text("It shows the second screen, or asks first."), cx);
+            });
         });
     }
 

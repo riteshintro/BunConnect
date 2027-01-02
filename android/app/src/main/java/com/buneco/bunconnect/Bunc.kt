@@ -112,6 +112,16 @@ object Bunc {
         watchBattery()
     }
 
+    /** Where live video goes while a PC's screen is open: which PC, and its pictures (Screen.kt). */
+    @Volatile var video: Pair<String, java.util.concurrent.LinkedBlockingQueue<ByteArray>>? = null
+
+    /** Called from Rust for each picture of live video, on the connection's thread: only queued here. */
+    @JvmStatic
+    fun onVideo(peer: String, data: ByteArray) {
+        val (from, q) = video ?: return
+        if (from == peer && q.size < 60) q.put(data) // the PC keeps to 4: more is a PC gone wrong
+    }
+
     /** Called from Rust. Never throws: errors come back as {"err": "..."}. */
     @JvmStatic
     fun toAndroid(json: String): String = try {
@@ -188,6 +198,13 @@ object Bunc {
         "thumb" -> thumb(o.getString("uri"))
         "notif_reply" -> BuncNotifs.reply(o.getString("key"), o.getString("text"))
         "notify" -> { if (!visible) notify(o.getString("title"), o.getString("text")); null }
+        // "Second screen" clicked on a PC: here it is, or a notification that opens it.
+        "display_open" -> {
+            val peer = o.getString("peer")
+            if (visible) Handler(Looper.getMainLooper()).post { Model.openSecond(peer) }
+            else notify("Second screen for ${o.getString("name")}", "Tap to use this device as its screen.", peer)
+            null
+        }
         "keep_on" -> {
             val on = o.getBoolean("on")
             activity?.get()?.let { a ->
@@ -303,11 +320,12 @@ object Bunc {
         return JSONObject().put("fd", pfd.detachFd()).put("name", inFolder ?: name).put("size", size)
     }
 
-    private fun notify(title: String, text: String) {
+    /** `second`: the PC whose second screen a tap opens. */
+    private fun notify(title: String, text: String, second: String? = null) {
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("chat", "Messages", NotificationManager.IMPORTANCE_HIGH))
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val open = PendingIntent.getActivity(app, 2, Intent(app, MainActivity::class.java), flags)
+        val open = PendingIntent.getActivity(app, if (second == null) 2 else 4, Intent(app, MainActivity::class.java).putExtra("second", second), flags)
         nm.notify(title.hashCode(), Notification.Builder(app, "chat")
             .setSmallIcon(R.drawable.ic_stat_bunc)
             .setContentTitle(title)

@@ -152,6 +152,8 @@ object Model {
     var pcFilesFor by mutableStateOf<String?>(null)
     var docFor by mutableStateOf<String?>(null)
     var screenFor by mutableStateOf<String?>(null)
+    /** The PC this device is a second screen of. */
+    var secondFor by mutableStateOf<String?>(null)
     var powerFor by mutableStateOf<String?>(null)
     var clipFor by mutableStateOf<String?>(null)
     var clipText by mutableStateOf("")
@@ -160,6 +162,12 @@ object Model {
     var webOpen by mutableStateOf(false)
 
     fun peer(id: String?) = peers.firstOrNull { it.id == id }
+
+    /** The PC sends one video at a time: the second screen's, or its own screen's. */
+    fun openSecond(id: String) {
+        screenFor = null
+        secondFor = id
+    }
 
     fun toast(text: String, long: Boolean = false, action: String? = null, onAction: (() -> Unit)? = null) {
         toasts.tryEmit(Snack(text, long, action, onAction))
@@ -281,6 +289,10 @@ object Model {
             "stream" -> if (e.optString("what") == "listen" && !e.optBoolean("on")) {
                 if (listening == e.optString("peer")) listening = null
                 e.str("err")?.let { toast("PC sound: $it") }
+            }
+            "display_closed" -> if (secondFor == e.optString("peer")) {
+                secondFor = null
+                toast("The second screen was stopped on ${peer(e.optString("peer"))?.name ?: "the PC"}.")
             }
             "transfer" -> onTransfer(transferOf(e))
         }

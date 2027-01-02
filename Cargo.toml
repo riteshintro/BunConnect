@@ -3,10 +3,10 @@
 # replaced is on the `tauri` branch.
 [workspace]
 resolver = "2"
-members = ["crates/core", "shell", "desktop"]
+members = ["crates/core", "shell", "desktop", "driver"]
 
 [workspace.package]
-version = "0.2.5"
+version = "0.3.0"
 edition = "2021"
 authors = ["BunEco"]
 license = "UNLICENSED"

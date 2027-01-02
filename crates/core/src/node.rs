@@ -35,6 +35,9 @@ pub type Emit = Arc<dyn Fn(Event) + Send + Sync>;
 /// Fire-and-forget messages are called on the connection's task, so it must return quickly.
 pub type ExtHandler = Arc<dyn Fn(&str, Value) -> Result<Value, String> + Send + Sync>;
 
+/// Takes live video from a peer. Called on the connection's task, so it must return quickly.
+pub type VideoHandler = Arc<dyn Fn(&str, Vec<u8>) + Send + Sync>;
+
 /// A trusted device, saved in `trusted.json`.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Peer {
@@ -126,6 +129,7 @@ pub(crate) struct Inner {
     state: Mutex<State>,
     emit: Emit,
     ext: OnceLock<ExtHandler>,
+    video: OnceLock<VideoHandler>,
 }
 
 pub(crate) struct State {
@@ -184,6 +188,7 @@ impl Node {
             }),
             emit,
             ext: OnceLock::new(),
+            video: OnceLock::new(),
         })))
     }
 
@@ -351,6 +356,22 @@ impl Node {
     /// Set once at startup; feature messages that arrive before that are answered "Not supported".
     pub fn set_ext_handler(&self, h: ExtHandler) {
         let _ = self.0.ext.set(h);
+    }
+
+    /// Set once at startup by a device that shows live video; without it video is dropped.
+    pub fn set_video_handler(&self, h: VideoHandler) {
+        let _ = self.0.video.set(h);
+    }
+
+    pub(crate) fn on_video(&self, peer: &str, d: Vec<u8>) {
+        if let Some(h) = self.0.video.get() {
+            h(peer, d);
+        }
+    }
+
+    /// Live video to a peer that asked for it (older builds would close the connection).
+    pub fn send_video(&self, peer: &str, d: Vec<u8>) -> Result<(), String> {
+        self.cmd(peer, Cmd::Video(d))
     }
 
     /// Fire-and-forget feature message (handled in order on the other side).

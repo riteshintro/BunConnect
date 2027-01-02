@@ -108,6 +108,7 @@ fun App() {
             m.peer(m.screenFor)?.let { PcScreen(it) }
             m.remote?.let { (id, tab) -> m.peer(id)?.let { Remote(it, tab) } }
             if (m.settingsOpen) Settings()
+            m.peer(m.secondFor)?.let { SecondScreen(it) }
             SnackbarHost(snack, Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).padding(8.dp))
             Dialogs()
         }
@@ -301,6 +302,7 @@ private fun groupsFor(p: Peer): List<Pair<String, List<Tile>>> {
                 m.act { android("op" to "print_settings") }
             },
             Tile("Power", Lucide.Power, offline = true) { m.powerFor = p.id },
+            Tile("Second screen", Lucide.MonitorUp) { m.openSecond(p.id) },
         ),
     )
 }

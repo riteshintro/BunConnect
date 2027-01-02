@@ -115,6 +115,7 @@
   <symbol id="doc" viewBox="0 0 24 24"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></symbol>
   <symbol id="screen" viewBox="0 0 24 24"><path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8"/><path d="M10 19v-4"/><path d="M7 19h5"/><rect width="6" height="10" x="16" y="12" rx="2"/></symbol>
   <symbol id="monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></symbol>
+  <symbol id="monitorup" viewBox="0 0 24 24"><path d="m9 10 3-3 3 3"/><path d="M12 13V7"/><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M12 17v4"/><path d="M8 21h8"/></symbol>
   <symbol id="power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
   <symbol id="bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
   <symbol id="image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"/></symbol>
@@ -132,6 +133,7 @@
     <div class="links">
       <a href="#features">Features</a>
       <a href="#install">Install</a>
+      <a href="#second-screen">Second screen</a>
       <a href="#privacy">Privacy</a>
       <a class="gh" href="https://github.com/riteshintro/BunConnect">GitHub</a>
     </div>
@@ -162,7 +164,7 @@
           <span>Microsoft Store<small>Windows 10 / 11</small></span>
         </a>
       </div>
-      <p class="fine">Install both: one on your PC, one on your phone. New in 0.2.5, the Android chat Send button is easier to see while you type, and you can select and copy chat text from the Windows top notch. Since 0.2: both apps rebuilt natively, and the PC app needs about 35&nbsp;MB of memory in the tray instead of 130–180&nbsp;MB. <a href="https://github.com/riteshintro/BunConnect/releases">All versions and checksums</a>.</p>
+      <p class="fine">Install both: one on your PC, one on your phone. New in 0.3.0: a phone, tablet or laptop can be <a href="#second-screen">a second screen for your PC</a>, and the PC screen on the phone moves at up to 60 fps. Since 0.2: both apps rebuilt natively, and the PC app needs about 35&nbsp;MB of memory in the tray instead of 130–180&nbsp;MB. <a href="https://github.com/riteshintro/BunConnect/releases">All versions and checksums</a>.</p>
     </div>
 
     <div class="phone" role="img" aria-label="The phone app's Use the PC screen: tiles for Files, Chat, Remote, PC sound, Scan, Cam and mic, Media, Clipboard, Print, PC files, Doc scan and PC screen">
@@ -196,7 +198,8 @@
       <p class="sub">Pair once with a 6-digit code. After that the devices find each other on their own whenever they're on the same Wi-Fi or hotspot.</p>
       <div class="grid">
         <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#files"/></svg></div><h3>Files and folders</h3><p>Both ways, any size, with progress, cancel and resume. Drag onto a device, right-click in File Explorer and choose "Send with Bun Connect", or snap a photo on the phone and it lands on the PC.</p></div>
-        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#screen"/></svg></div><h3>PC screen on the phone or another PC</h3><p>The PC screen live on the phone as 30 fps video. Tap to click, drag, right-click, pinch to zoom, scroll and type: use any PC app from the couch. Or use one Windows PC from another, with your own mouse and keyboard.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#screen"/></svg></div><h3>PC screen on the phone or another PC</h3><p>The PC screen live on the phone as video, up to 60 fps. Tap to click, drag, right-click, pinch to zoom, scroll and type: use any PC app from the couch. Or use one Windows PC from another, with your own mouse and keyboard.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#monitorup"/></svg></div><h3>Second screen</h3><p>Turn a phone, tablet or laptop into an extra screen for your PC's windows, over Wi-Fi, with touch. It needs <a href="#second-screen">a small driver</a> on the PC.</p></div>
         <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#pointer"/></svg></div><h3>Remote</h3><p>Touchpad, air mouse, keyboard, media keys, presentation clicker, and a Deck of your own buttons with ready-made pages for meetings and browsers.</p></div>
         <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#clip"/></svg></div><h3>Shared clipboard</h3><p>Copy on one device, paste on the other: text and pictures. Copies from password managers are skipped.</p></div>
         <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#bell"/></svg></div><h3>Phone notifications on the PC</h3><p>See them on the PC, reply from there, and get one-time codes on the PC clipboard (cleared after 2 minutes).</p></div>
@@ -241,6 +244,44 @@
     </div>
   </section>
 
+  <section id="second-screen">
+    <div class="wrap">
+      <h2>A second screen for your PC</h2>
+      <p class="sub">Put a browser, a chat or your notes on the phone, tablet or laptop next to you, and keep the PC's own screen free. Drag windows over, and tap, scroll and pinch them there. Windows needs a small screen driver for that; install it once on the PC that gets the extra screen.</p>
+      <div class="cta" style="margin-bottom:28px">
+        <a class="btn primary" href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Second-Screen-Setup-x64.exe">
+          <svg class="i" aria-hidden="true"><use href="#download"/></svg>
+          <span>Download the screen driver<small>Windows 11, or 10 version 1809 and later, 64-bit</small></span>
+        </a>
+      </div>
+      <div class="steps">
+        <div class="card"><h3>Install the driver</h3>
+          <ul>
+            <li>Install Bun Connect on the PC from <a href="https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe">this website</a>. The Microsoft Store version can't add a screen to its PC.</li>
+            <li>Run the driver's setup. It needs an administrator. If Windows says "Windows protected your PC", choose <b>More info → Run anyway</b>: the setup itself isn't code-signed yet, the driver inside is.</li>
+            <li>Windows asks about software from <b>SignPath Foundation</b>, who sign the driver: choose <b>Install</b>. You don't need to tick "Always trust".</li>
+          </ul>
+        </div>
+        <div class="card"><h3>Start it</h3>
+          <ul>
+            <li>On the phone or tablet, open Bun Connect, pick the PC and tap <b>Second screen</b>. Or click <b>Second screen</b> on the device's page on the PC.</li>
+            <li>On a laptop, open Bun Connect, pick the PC and click <b>Be its screen</b>. Esc leaves.</li>
+            <li>The PC asks once if the device may do this.</li>
+          </ul>
+        </div>
+        <div class="card"><h3>Use it</h3>
+          <ul>
+            <li>Drag a window past the right edge of the PC's screen.</li>
+            <li><b>Sharper</b> shows more detail, <b>Smoother</b> moves better.</li>
+            <li>Close it on the device, or press <b>Stop</b> on the PC: the windows move back.</li>
+            <li>To take the driver off, uninstall <b>Bun Connect Second Screen</b> in Windows Settings → Apps.</li>
+          </ul>
+        </div>
+      </div>
+      <p class="fine">A 5&nbsp;GHz Wi-Fi works best, and a PC whose graphics can make H.264 video (Intel, AMD and most NVIDIA). One device at a time. Windows that run as administrator don't take touch from it. The driver is <a href="https://github.com/VirtualDrivers/Virtual-Display-Driver">Virtual Display Driver</a>, free and open source (MIT), exactly as its makers signed it.</p>
+    </div>
+  </section>
+
   <section id="privacy">
     <div class="wrap">
       <h2>Private by design</h2>
@@ -248,7 +289,7 @@
       <div class="grid">
         <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#cloudoff"/></svg></div><h3>Never leaves your network</h3><p>Devices talk to each other directly over your Wi-Fi. No internet needed: the only thing that goes online is the update check on GitHub, and you can turn it off.</p></div>
         <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#shield"/></svg></div><h3>Encrypted</h3><p>Every connection uses TLS 1.3 with a key made on each device. Paired devices check each other's key, so nothing on the network can pretend to be your PC or phone.</p></div>
-        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#hand"/></svg></div><h3>You decide what's allowed</h3><p>Beyond files and chat, each device asks first: control, clipboard, photos, notifications and printing are turned on per device, and can be turned off any time.</p></div>
+        <div class="card"><div class="ic"><svg class="i" aria-hidden="true"><use href="#hand"/></svg></div><h3>You decide what's allowed</h3><p>Beyond files and chat, each device asks first: control, second screen, clipboard, photos, notifications and printing are turned on per device, and can be turned off any time.</p></div>
       </div>
     </div>
   </section>

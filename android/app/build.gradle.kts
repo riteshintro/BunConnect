@@ -16,8 +16,8 @@ android {
         // 37 (Android 17) turns on local-network protection: LAN sockets then need a runtime
         // permission prompt. Stay on 36 until that prompt is added.
         targetSdk = 36
-        versionCode = 2005
-        versionName = "0.2.5"
+        versionCode = 3000
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildTypes {

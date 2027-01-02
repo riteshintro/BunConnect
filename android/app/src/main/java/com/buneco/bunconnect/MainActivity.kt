@@ -45,7 +45,10 @@ class MainActivity : ComponentActivity() {
             BuncService.start(this)
         }
         Model.start()
-        if (savedInstanceState == null) share(intent)
+        if (savedInstanceState == null) {
+            share(intent)
+            second(intent)
+        }
         setContent { App() }
     }
 
@@ -62,6 +65,12 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         share(intent)
+        second(intent)
+    }
+
+    /** The notification of a PC that wants this device as its second screen (Bunc.kt `display_open`). */
+    private fun second(i: Intent?) {
+        i?.getStringExtra("second")?.let { Model.openSecond(it) }
     }
 
     /** "Send to PC" from another app's share sheet: the core keeps it, the UI takes it (take_share). */

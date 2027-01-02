@@ -11,7 +11,7 @@ pub mod transfer;
 pub mod web;
 
 pub use discover::{confirm_code, direct_pass, Nearby, DIRECT_PREFIX, DISCOVERY_PORT};
-pub use node::{Event, ExtHandler, Node, PeerView, TState, TransferView};
+pub use node::{Event, ExtHandler, Node, PeerView, TState, TransferView, VideoHandler};
 pub use transfer::{items_from_paths, SendItem, Source};
 pub use web::{WebFile, WebInfo};
 

@@ -1,0 +1,4 @@
+<resources>
+    <!-- The debug build installs next to the real app: tell them apart. -->
+    <string name="app_name">Bun Connect Test</string>
+</resources>

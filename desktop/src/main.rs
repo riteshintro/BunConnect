@@ -183,7 +183,18 @@ fn start(cx: &mut App, data_dir: PathBuf, args: Vec<String>, tx: UnboundedSender
 
 fn handle(m: Msg, cx: &mut App) {
     match m {
-        Msg::Event(v) => store(cx).update(cx, |s, cx| s.on_event(v, cx)),
+        Msg::Event(v) => {
+            // A device wants to be a screen of this PC, or this PC one of another: someone is waiting.
+            let wants = match v["type"].as_str() {
+                Some("ask") => v["what"] == "display",
+                Some("second_screen_setup" | "display_open") => true,
+                _ => false,
+            };
+            store(cx).update(cx, |s, cx| s.on_event(v, cx));
+            if wants {
+                show_main(cx);
+            }
+        }
         Msg::Toast(title, text) => system_toast("bunc", &title, &text, cx),
         Msg::ShowMain => show_main(cx),
         Msg::Args(args) => send_pick(&args, cx),

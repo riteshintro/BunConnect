@@ -1,10 +1,15 @@
 //! The PC screen on a phone, to use the PC from it: pictures of the screen go out, and the phone
 //! moves the mouse to exact spots (clicks, drags and keys use the remote's usual messages).
+//! The same video shows the extra screen to a device that is this PC's second screen (second.rs).
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
+
+use crate::second;
 
 type R<T> = Result<T, String>;
 
@@ -88,19 +93,24 @@ fn jpeg(px: &[u8], w: u32, h: u32) -> windows::core::Result<Vec<u8>> {
     Ok(out)
 }
 
-/// The pixel of the main screen at x and y, each from 0 to 1 across it.
+/// The pixel of the main screen (`extra`: of the extra one) at x and y, each from 0 to 1 across it.
 pub fn spot(v: &Value) -> R<(i32, i32)> {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
     let at = |k: &str| v[k].as_f64().filter(|n| (0.0..=1.0).contains(n)).ok_or("Bad request");
     let (x, y) = (at("x")?, at("y")?);
+    if v["extra"].as_bool() == Some(true) {
+        let (l, t, w, h) = crate::display::extra().and_then(|e| e.at).ok_or("The extra screen is off")?;
+        return Ok((l + (x * (w - 1) as f64).round() as i32, t + (y * (h - 1) as f64).round() as i32));
+    }
     let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     Ok(((x * (w - 1) as f64).round() as i32, (y * (h - 1) as f64).round() as i32))
 }
 
 // ---- Live video: the screen as H.264, made by Windows' own encoder, played by the phone's. ----
 
-const FPS: u64 = 30;
-const BITRATE: u32 = 6_000_000; // ponytail: fixed; adapt to the Wi-Fi if it ever chokes
+const FPS: u64 = 60;
+/// Bits a second for the slower ways below: fixed, 30 pictures a second.
+const BITRATE: u32 = 6_000_000;
 /// After a change, the same picture is sent this many more times (it sharpens meanwhile).
 const SETTLE: u32 = 15;
 /// Stop making video this long after the phone stops asking.
@@ -112,28 +122,189 @@ struct Chunk {
     data: Vec<u8>,
 }
 struct Live {
+    /// Which run of the video this is: an older one's thread, still on its way out, leaves it alone.
+    id: u64,
+    /// The extra screen, not the main one.
+    extra: bool,
     q: Vec<Chunk>,
     want_key: bool,
     asked: Instant,
     size: (i32, i32),
     ms: (u32, u32), // time the PC took for the last picture: converting, encoding
+    push: Option<Push>,
 }
+
+/// A viewer that gets the video as it is made, instead of asking for it again and again. Its
+/// answers hold the video back, so old pictures never pile up on the way.
+struct Push {
+    peer: String,
+    /// Pictures it hasn't answered yet.
+    sent: VecDeque<Sent>,
+    last: Second,
+}
+
+struct Sent {
+    /// Stream time.
+    t: u64,
+    at: Instant,
+    /// How long it took to make.
+    made: Duration,
+    key: bool,
+}
+
+/// This many pictures in the encoder and on their way together; after that the next one waits
+/// (and is then the newest). It allows 60 a second up to about 65 ms from encoder to answer.
+const AHEAD: usize = 4;
+
+impl Live {
+    fn room(&self, encoding: usize) -> bool {
+        self.push.as_ref().is_none_or(|p| p.sent.len() + encoding < AHEAD)
+    }
+}
+
+/// The last second of pushed video, added up.
+#[derive(Default)]
+struct Second {
+    pictures: u32,
+    bytes: usize,
+    answers: u32,
+    /// The fastest answer, in milliseconds.
+    quick: Option<f32>,
+    /// From sent to answered, and from taken to answered.
+    net: Duration,
+    lag: Duration,
+    /// Converting and encoding.
+    work: Duration,
+    /// New pictures that had to wait for an answer.
+    held: u32,
+}
+
+/// How big and how good the pictures are: less while the connection can't keep up.
+struct Pace {
+    step: usize,
+    bad: u32,
+    good: u32,
+    /// Good seconds before trying better pictures again; longer each time that didn't last.
+    patience: u32,
+    /// The fastest answer so far, in milliseconds: what this connection can do.
+    best: f32,
+}
+/// The pictures' width and bitrate, each of what the viewer's size asks for.
+// Not for a busy PC: smaller video was no quicker to make there (`Urgent` is what helped).
+const STEPS: [(f32, f32); 4] = [(1.0, 1.0), (1.0, 0.5), (0.75, 0.5), (0.5, 0.5)];
+
+impl Pace {
+    fn new() -> Self {
+        Self { step: 0, bad: 0, good: 0, patience: 10, best: f32::MAX }
+    }
+
+    /// After each second with video in it: the average and the fastest answer, in milliseconds.
+    /// Much slower than the connection can do means video is piling up on it. True: another step.
+    fn next(&mut self, net: f32, quick: f32) -> bool {
+        // ponytail: fixed limits, chosen on one laptop; measure more connections before tuning.
+        self.best = self.best.min(quick);
+        if net > self.best + 45.0 {
+            (self.bad, self.good) = (self.bad + 1, 0);
+            if self.bad >= 3 && self.step + 1 < STEPS.len() {
+                (self.step, self.bad) = (self.step + 1, 0);
+                self.patience = (self.patience * 2).min(80);
+                return true;
+            }
+        } else {
+            (self.good, self.bad) = (self.good + 1, 0);
+            if self.good >= self.patience && self.step > 0 {
+                (self.step, self.good) = (self.step - 1, 0);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// For a screen `sw` wide and a viewer that wants at most `max_w`.
+    fn width(&self, sw: u32, max_w: u64) -> u32 {
+        (sw.min(max_w as u32) as f32 * STEPS[self.step].0) as u32 & !1
+    }
+
+    fn bitrate(&self, w: u32, h: u32) -> u32 {
+        ((w * h * 6) as f32 * STEPS[self.step].1) as u32 // 1080p: 12 Mbit/s, 1600x720: 7
+    }
+}
+
+/// While this lives, this program goes ahead of others. On a full processor that tripled the
+/// pictures a second (14-28 to 54-55); the video itself takes only a few percent of it.
+struct Urgent(u32);
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentProcess() -> isize;
+    fn GetPriorityClass(process: isize) -> u32;
+    fn SetPriorityClass(process: isize, class: u32) -> i32;
+}
+
+impl Urgent {
+    fn new() -> Self {
+        unsafe {
+            let was = GetPriorityClass(GetCurrentProcess());
+            SetPriorityClass(GetCurrentProcess(), 0x80); // HIGH_PRIORITY_CLASS
+            Self(was)
+        }
+    }
+}
+
+impl Drop for Urgent {
+    fn drop(&mut self) {
+        unsafe { SetPriorityClass(GetCurrentProcess(), if self.0 == 0 { 0x20 } else { self.0 }) };
+    }
+}
+
 static LIVE: Mutex<Option<Live>> = Mutex::new(None);
 static FRESH: Condvar = Condvar::new();
 
+/// Video of the extra screen is being made.
+pub fn extra_live() -> bool {
+    LIVE.lock().unwrap().as_ref().is_some_and(|l| l.extra)
+}
+
+/// Stop it now.
+pub fn stop_extra() {
+    LIVE.lock().unwrap().take_if(|l| l.extra);
+}
+
+/// The video of run `id`, unless that one is over.
+fn mine(g: &mut Option<Live>, id: u64) -> Option<&mut Live> {
+    g.as_mut().filter(|l| l.id == id)
+}
+
 /// The video made since the last ask (waits up to a second for some). `key`: start over from a
 /// whole picture (a new viewer, or a decoder that lost track). One viewer at a time.
-pub fn video(v: &Value) -> R<Value> {
+/// `push`: from now on send the video as it is made (`deliver`) and answer at once; the viewer
+/// answers each picture (`answer`) and asks again now and then while the screen stands still.
+/// `extra`: the extra screen, put on for it; such a viewer always takes pushed video.
+pub fn video(peer: &str, v: &Value, extra: bool) -> R<Value> {
+    static RUNS: AtomicU64 = AtomicU64::new(0);
     let max_w = v["w"].as_u64().unwrap_or(1920);
+    let push = extra || v["push"].as_bool() == Some(true);
+    let taken = |l: &Live| l.asked.elapsed() < IDLE && l.push.as_ref().is_some_and(|p| !push || p.peer != peer);
+    if LIVE.lock().unwrap().as_ref().is_some_and(taken) {
+        return Err("Another device is showing this PC's screen".into());
+    }
+    if extra && (v["key"].as_bool() == Some(true) || second::shown_for().as_deref() != Some(peer)) {
+        second::show(peer, v)?;
+    }
     let mut g = LIVE.lock().unwrap();
+    g.take_if(|l| l.extra != extra); // the same viewer, now looking at the other screen
     if g.is_none() {
-        *g = Some(Live { q: vec![], want_key: true, asked: Instant::now(), size: (0, 0), ms: (0, 0) });
+        let id = RUNS.fetch_add(1, Relaxed);
+        *g = Some(Live { id, extra, q: vec![], want_key: true, asked: Instant::now(), size: (0, 0), ms: (0, 0), push: None });
         std::thread::spawn(move || {
-            if let Err(e) = run(max_w) {
+            if let Err(e) = run(id, max_w, extra, push) {
                 eprintln!("Bun Connect video stopped: {e}");
             }
-            *LIVE.lock().unwrap() = None;
+            LIVE.lock().unwrap().take_if(|l| l.id == id);
             FRESH.notify_all();
+            if extra {
+                second::lost();
+            }
         });
     }
     let live = g.as_mut().unwrap();
@@ -141,6 +312,14 @@ pub fn video(v: &Value) -> R<Value> {
     if v["key"].as_bool() == Some(true) {
         live.want_key = true;
         live.q.clear();
+        live.push = None;
+    }
+    if push {
+        if live.push.is_none() {
+            live.push = Some(Push { peer: peer.into(), sent: VecDeque::new(), last: Second::default() });
+            live.want_key = true;
+        }
+        return Ok(json!({"push": true}));
     }
     let (mut g, _) = FRESH.wait_timeout_while(g, Duration::from_secs(1), |l| l.as_ref().is_some_and(|l| l.q.is_empty())).unwrap();
     let Some(live) = g.as_mut() else { return Err("The video stopped. Try again.".into()) };
@@ -148,11 +327,339 @@ pub fn video(v: &Value) -> R<Value> {
     Ok(json!({"w": live.size.0, "h": live.size.1, "ms": live.ms, "chunks": chunks}))
 }
 
-/// Capture, convert and encode up to 30 times a second while the phone keeps asking.
-fn run(max_w: u64) -> R<()> {
-    crate::winmedia::com();
-    unsafe { windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0) }.map_err(es)?;
+/// A viewer got the picture of stream time `t` (and all before it). `key`: it lost track, and needs
+/// a whole picture.
+pub fn answer(peer: &str, v: &Value) {
+    let mut g = LIVE.lock().unwrap();
+    let Some(l) = g.as_mut() else { return };
+    let Some(p) = l.push.as_mut().filter(|p| p.peer == peer) else { return };
+    l.asked = Instant::now();
+    let t = v["t"].as_u64().unwrap_or(0);
+    while let Some(Sent { at, made, .. }) = p.sent.pop_front_if(|s| s.t <= t) {
+        p.last.answers += 1;
+        p.last.net += at.elapsed();
+        let ms = at.elapsed().as_secs_f32() * 1000.0;
+        p.last.quick = Some(p.last.quick.map_or(ms, |q| q.min(ms)));
+        p.last.lag += at.elapsed() + made;
+    }
+    // Unless one is on its way already.
+    l.want_key |= v["key"].as_bool() == Some(true) && !p.sent.iter().any(|s| s.key);
+}
+
+/// New video: sent at once to a viewer that takes it as it comes, else kept until it asks.
+/// `n` counts 60ths of a second of stream time, `every` of them a picture. False: nobody is
+/// watching any more.
+fn deliver(id: u64, out: Vec<(bool, Vec<u8>)>, (w, h): (u32, u32), conv: Duration, enc: Duration, n: &mut u64, every: u64) -> bool {
+    let mut g = LIVE.lock().unwrap();
+    let Some(l) = mine(&mut g, id) else { return false };
+    l.size = (w as i32, h as i32);
+    l.ms = (conv.as_millis() as u32, enc.as_millis() as u32);
+    for (key, data) in out {
+        let t = *n * 1_000_000 / FPS;
+        *n += every;
+        let Some(p) = l.push.as_mut() else {
+            l.q.push(Chunk { key, t, data });
+            continue;
+        };
+        let mut d = Vec::with_capacity(13 + data.len());
+        d.push(key as u8);
+        d.extend(t.to_be_bytes());
+        d.extend((w as u16).to_be_bytes());
+        d.extend((h as u16).to_be_bytes());
+        d.extend(&data);
+        p.last.pictures += 1;
+        p.last.bytes += d.len();
+        p.last.work += conv + enc;
+        p.sent.push_back(Sent { t, at: Instant::now(), made: conv + enc, key });
+        if crate::send_video(&p.peer, d).is_err() {
+            return false; // it left
+        }
+    }
+    // The phone fell behind: drop what it hasn't taken and start again from a whole picture.
+    if l.q.len() > 2 * FPS as usize {
+        l.q.clear();
+        l.want_key = true;
+    }
+    drop(g);
+    FRESH.notify_all();
+    true
+}
+
+/// The graphics card's encoder didn't work on this PC: don't try it again.
+static NO_CARD: AtomicBool = AtomicBool::new(false);
+
+/// `run` with the pictures never leaving the graphics card. Fails at once if the card has no
+/// encoder, and after a few seconds if its screen can't be read.
+fn run_card(id: u64, max_w: u64, extra: bool) -> R<()> {
     let tick = Duration::from_micros(1_000_000 / FPS);
+    let since = Instant::now();
+    let mut worked = false;
+    let mut card = None::<Card>;
+    let (mut still, mut n, mut seen, mut dirty, mut key) = (SETTLE, 0u64, false, false, false);
+    let (mut last, mut conv) = (Instant::now(), Duration::ZERO);
+    let (mut pace, mut second, mut held) = (Pace::new(), Instant::now(), false);
+    loop {
+        let (room, done) = {
+            let mut g = LIVE.lock().unwrap();
+            let Some(l) = mine(&mut g, id) else { return Ok(()) };
+            if l.asked.elapsed() > IDLE {
+                return Ok(());
+            }
+            key |= std::mem::take(&mut l.want_key);
+            let done = (second.elapsed() >= Duration::from_secs(1)).then(|| l.push.as_mut().map(|p| std::mem::take(&mut p.last))).flatten();
+            (l.room(card.as_ref().map_or(0, |c| c.pipe.enc.sent.len())), done)
+        };
+        if let (Some(s), Some(c)) = (done.filter(|s| s.answers > 0), card.as_mut()) {
+            let avg = |d: Duration, n: u32| d.as_secs_f32() * 1000.0 / n.max(1) as f32;
+            let (net, took) = (avg(s.net, s.answers), second.elapsed().as_secs_f32());
+            if stats() {
+                eprintln!(
+                    "{:.0} a second, {} held back, {}x{}, {:.1} of {:.1} Mbit/s, made in {:.0} ms, answered in {net:.0} ms, {:.0} ms after it was on the PC's screen",
+                    s.pictures as f32 / took, s.held, c.pipe.w, c.pipe.h, s.bytes as f32 * 8e-6 / took,
+                    pace.bitrate(c.pipe.w, c.pipe.h) as f32 * 1e-6, avg(s.work, s.pictures), avg(s.lag, s.answers)
+                );
+            }
+            if pace.next(net, s.quick.unwrap_or(net)) {
+                // A new encoder also for just another bitrate: Intel's ignores a change while it runs.
+                c.pipe = Pipe::new(&c.dev, &c.ctx, &c.bgra, c.size, pace.width(c.size.0, max_w), &pace).map_err(es)?;
+                (dirty, key) = (true, true);
+            }
+        }
+        if second.elapsed() >= Duration::from_secs(1) {
+            second = Instant::now();
+        }
+        if card.is_none() {
+            match Card::new(max_w, &pace, extra) {
+                Ok(c) => (card, worked) = (Some(c), true),
+                // A secure screen, or an extra one still on its way: again in a moment.
+                Err(e) if worked || (e.code() != NO_ENCODER && since.elapsed() < Duration::from_secs(4)) => {
+                    std::thread::sleep(Duration::from_millis(300));
+                    continue;
+                }
+                Err(e) => {
+                    NO_CARD.fetch_or(e.code() == NO_ENCODER, Relaxed);
+                    return Err(es(e));
+                }
+            }
+            (seen, dirty, key) = (false, false, true);
+        }
+        let c = card.as_mut().unwrap();
+        // Look for a new picture, but not for long while video is on its way out of the encoder.
+        let wait = if !c.pipe.enc.sent.is_empty() || dirty { 1 } else if still < SETTLE && seen { 8 } else { 100 };
+        let mut out = vec![];
+        let r = c.next(wait).and_then(|ch| {
+            while c.pipe.enc.pump(&mut out)? {}
+            Ok(ch)
+        });
+        let changed = match r {
+            Ok(ch) => ch,
+            Err(e) => {
+                if stats() {
+                    eprintln!("the screen went away: {}", es(e));
+                }
+                card = None; // changed size, sleep, a secure screen: start over
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            }
+        };
+        seen |= changed;
+        dirty |= changed;
+        // Time for the next one? Never more than a few on their way: the newest picture is worth more.
+        let due = seen && last.elapsed() >= tick - Duration::from_millis(3) && c.pipe.enc.sent.len() < 3;
+        if due && dirty && !room && !held {
+            held = true;
+            if let Some(p) = mine(&mut LIVE.lock().unwrap(), id).and_then(|l| l.push.as_mut()) {
+                p.last.held += 1;
+            }
+        }
+        if due && room {
+            still = if dirty { 0 } else { still + 1 };
+            if still <= SETTLE || key {
+                last = Instant::now();
+                let t = c.pipe.nv12(&c.dev).map_err(es)?;
+                conv = last.elapsed();
+                let first = c.pipe.enc.n == 0;
+                out.extend(c.pipe.enc.encode_card(&t, key || first).map_err(es)?);
+                (dirty, key, held) = (false, false, false);
+            }
+        }
+        if !out.is_empty() && !deliver(id, out, (c.pipe.w, c.pipe.h), conv, c.pipe.enc.took, &mut n, 1) {
+            return Ok(());
+        }
+    }
+}
+
+/// BUNC_VIDEO_STATS: print how the video does, every second.
+fn stats() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("BUNC_VIDEO_STATS").is_some())
+}
+
+/// A screen's pictures, on the graphics card that draws it.
+struct Card {
+    dev: windows::Win32::Graphics::Direct3D11::ID3D11Device,
+    ctx: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+    dup: windows::Win32::Graphics::Dxgi::IDXGIOutputDuplication,
+    bgra: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
+    size: (u32, u32),
+    pipe: Pipe,
+}
+
+impl Card {
+    fn new(max_w: u64, pace: &Pace, extra: bool) -> windows::core::Result<Self> {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, Dxgi::Common::*, Dxgi::*};
+        unsafe {
+            let (adapter, out) = output(extra)?;
+            let (mut dev, mut ctx) = (None, None);
+            let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+            D3D11CreateDevice(Some(&adapter), D3D_DRIVER_TYPE_UNKNOWN, Default::default(), flags, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx))?;
+            let (dev, ctx): (ID3D11Device, ID3D11DeviceContext) = (dev.unwrap(), ctx.unwrap());
+            let _ = dev.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true); // the encoder uses it too
+            let dup = out.cast::<IDXGIOutput1>()?.DuplicateOutput(&dev)?;
+            let m = dup.GetDesc().ModeDesc;
+            if stats() {
+                let name = adapter.GetDesc()?.Description;
+                eprintln!("{}x{} drawn by {}", m.Width, m.Height, String::from_utf16_lossy(&name).trim_end_matches('\0'));
+            }
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: m.Width,
+                Height: m.Height,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+                ..Default::default()
+            };
+            let mut bgra = None;
+            dev.CreateTexture2D(&desc, None, Some(&mut bgra))?;
+            let bgra = bgra.unwrap();
+            let size = (m.Width, m.Height);
+            let pipe = Pipe::new(&dev, &ctx, &bgra, size, pace.width(size.0, max_w), pace)?;
+            Ok(Self { dev, ctx, dup, bgra, size, pipe })
+        }
+    }
+
+    /// Waits up to `ms` for the screen to change, then keeps the new picture.
+    fn next(&mut self, ms: u32) -> windows::core::Result<bool> {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::{Direct3D11::*, Dxgi::*};
+        unsafe {
+            let (mut info, mut res) = (DXGI_OUTDUPL_FRAME_INFO::default(), None);
+            match self.dup.AcquireNextFrame(ms, &mut info, &mut res) {
+                Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(false),
+                r => r?,
+            }
+            let new = info.LastPresentTime != 0;
+            let r = if new { res.unwrap().cast::<ID3D11Texture2D>().map(|t| self.ctx.CopyResource(&self.bgra, &t)) } else { Ok(()) };
+            self.dup.ReleaseFrame()?;
+            r.map(|_| new)
+        }
+    }
+}
+
+/// Scales a picture and turns it into the encoder's NV12 with the card's video part, and encodes it.
+struct Pipe {
+    vdev: windows::Win32::Graphics::Direct3D11::ID3D11VideoDevice,
+    vctx: windows::Win32::Graphics::Direct3D11::ID3D11VideoContext,
+    sizes: windows::Win32::Graphics::Direct3D11::ID3D11VideoProcessorEnumerator,
+    proc_: windows::Win32::Graphics::Direct3D11::ID3D11VideoProcessor,
+    from: windows::Win32::Graphics::Direct3D11::ID3D11VideoProcessorInputView,
+    enc: Encoder,
+    w: u32,
+    h: u32,
+}
+
+impl Pipe {
+    /// From `bgra`, `sw`x`sh`, to video `w` wide.
+    fn new(
+        dev: &windows::Win32::Graphics::Direct3D11::ID3D11Device,
+        ctx: &windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
+        bgra: &windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
+        (sw, sh): (u32, u32),
+        w: u32,
+        pace: &Pace,
+    ) -> windows::core::Result<Self> {
+        use windows::core::Interface;
+        use windows::Win32::Graphics::{Direct3D11::*, Dxgi::Common::*};
+        use windows::Win32::Media::MediaFoundation::*;
+        unsafe {
+            let h = (sh as u64 * w as u64 / sw as u64) as u32 & !1;
+            let (vdev, vctx): (ID3D11VideoDevice, ID3D11VideoContext) = (dev.cast()?, ctx.cast()?);
+            let rate = DXGI_RATIONAL { Numerator: FPS as u32, Denominator: 1 };
+            let content = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+                InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+                InputFrameRate: rate,
+                InputWidth: sw,
+                InputHeight: sh,
+                OutputFrameRate: rate,
+                OutputWidth: w,
+                OutputHeight: h,
+                Usage: D3D11_VIDEO_USAGE_OPTIMAL_SPEED,
+            };
+            let sizes = vdev.CreateVideoProcessorEnumerator(&content)?;
+            let proc_ = vdev.CreateVideoProcessor(&sizes, 0)?;
+            // BT.601, studio range out of full-range RGB: what the phone is told (Encoder).
+            vctx.VideoProcessorSetStreamColorSpace(&proc_, 0, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 0 });
+            vctx.VideoProcessorSetOutputColorSpace(&proc_, &D3D11_VIDEO_PROCESSOR_COLOR_SPACE { _bitfield: 1 << 4 });
+            let view = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC { FourCC: 0, ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D, ..Default::default() };
+            let mut from = None;
+            vdev.CreateVideoProcessorInputView(bgra, &sizes, &view, Some(&mut from))?;
+
+            let (mut token, mut mgr) = (0, None);
+            MFCreateDXGIDeviceManager(&mut token, &mut mgr)?;
+            let mgr = mgr.unwrap();
+            mgr.ResetDevice(dev, token)?;
+            let enc = Encoder::on_card(w, h, pace.bitrate(w, h), &mgr)?;
+            Ok(Self { vdev, vctx, sizes, proc_, from: from.unwrap(), enc, w, h })
+        }
+    }
+
+    /// The picture as the encoder wants it. A new one each time: the encoder may still hold the last.
+    fn nv12(&self, dev: &windows::Win32::Graphics::Direct3D11::ID3D11Device) -> windows::core::Result<windows::Win32::Graphics::Direct3D11::ID3D11Texture2D> {
+        use std::mem::ManuallyDrop;
+        use windows::Win32::Graphics::{Direct3D11::*, Dxgi::Common::*};
+        unsafe {
+            let desc = D3D11_TEXTURE2D_DESC {
+                Width: self.w,
+                Height: self.h,
+                MipLevels: 1,
+                ArraySize: 1,
+                Format: DXGI_FORMAT_NV12,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Usage: D3D11_USAGE_DEFAULT,
+                BindFlags: D3D11_BIND_RENDER_TARGET.0 as u32,
+                ..Default::default()
+            };
+            let (mut t, mut to) = (None, None);
+            dev.CreateTexture2D(&desc, None, Some(&mut t))?;
+            let t = t.unwrap();
+            let view = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC { ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D, ..Default::default() };
+            self.vdev.CreateVideoProcessorOutputView(&t, &self.sizes, &view, Some(&mut to))?;
+            let mut stream = D3D11_VIDEO_PROCESSOR_STREAM { Enable: true.into(), pInputSurface: ManuallyDrop::new(Some(self.from.clone())), ..Default::default() };
+            let r = self.vctx.VideoProcessorBlt(&self.proc_, to.as_ref().unwrap(), 0, std::slice::from_ref(&stream));
+            ManuallyDrop::drop(&mut stream.pInputSurface);
+            r.map(|_| t)
+        }
+    }
+}
+
+/// Capture, convert and encode, up to FPS times a second, while the phone keeps asking or answering.
+fn run(id: u64, max_w: u64, extra: bool, push: bool) -> R<()> {
+    crate::winmedia::com();
+    let _ahead = Urgent::new();
+    unsafe { windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0) }.map_err(es)?;
+    // Older phones, which ask for the video again and again, get it as they always did: below.
+    if push && !NO_CARD.load(Relaxed) {
+        match run_card(id, max_w, extra) {
+            Err(e) => eprintln!("video without the graphics card: {e}"),
+            ok => return ok,
+        }
+    }
+    // ponytail: no `Pace` here, as before the card could do it; add it if slow links need it on such PCs
+    let tick = Duration::from_micros(2_000_000 / FPS);
     let (mut dup, mut gdi) = (None::<Dup>, false);
     let (mut enc, mut px, mut small, mut yuv) = (None::<Encoder>, vec![], vec![], vec![]);
     let (mut w, mut h): (usize, usize);
@@ -161,17 +668,25 @@ fn run(max_w: u64) -> R<()> {
         let top = Instant::now();
         let key = {
             let mut g = LIVE.lock().unwrap();
-            let Some(l) = g.as_mut() else { return Ok(()) };
+            let Some(l) = mine(&mut g, id) else { return Ok(()) };
             if l.asked.elapsed() > IDLE {
                 return Ok(());
             }
-            std::mem::take(&mut l.want_key)
+            if l.room(0) { Some(std::mem::take(&mut l.want_key)) } else { None }
+        };
+        let Some(key) = key else {
+            std::thread::sleep(Duration::from_millis(2)); // enough on the way: take the next one later, and newer
+            continue;
         };
         // Wait for the screen to change (briefly while a change is still sharpening).
         let wait = if still < SETTLE && !px.is_empty() { tick.as_millis() as u32 } else { 100 };
         if dup.is_none() && !gdi {
-            dup = Dup::new().ok();
-            gdi = dup.is_none(); // ponytail: GDI (slower) for PCs without Desktop Duplication
+            dup = Dup::new(extra).ok();
+            gdi = dup.is_none() && !extra; // ponytail: GDI (slower) for PCs without Desktop Duplication
+            if dup.is_none() && extra {
+                std::thread::sleep(Duration::from_millis(300)); // still on its way, or a secure screen
+                continue;
+            }
         }
         let changed = match dup.as_mut() {
             Some(d) => match d.next(wait, &mut px) {
@@ -215,46 +730,58 @@ fn run(max_w: u64) -> R<()> {
         let conv = started.elapsed();
         let new_enc = enc.as_ref().unwrap().n == 0;
         let out = enc.as_mut().unwrap().encode(&yuv, key || new_enc).map_err(es)?;
-        let mut g = LIVE.lock().unwrap();
-        let Some(l) = g.as_mut() else { return Ok(()) };
-        l.size = (sw as i32, sh as i32);
-        l.ms = (conv.as_millis() as u32, (started.elapsed() - conv).as_millis() as u32);
-        for (k, data) in out {
-            l.q.push(Chunk { key: k, t: n * 1_000_000 / FPS, data });
+        if !deliver(id, out, (sw as u32, sh as u32), conv, started.elapsed() - conv, &mut n, 2) {
+            return Ok(());
         }
-        n += 1;
-        // The phone fell behind: drop what it hasn't taken and start again from a whole picture.
-        if l.q.len() > 2 * FPS as usize {
-            l.q.clear();
-            l.want_key = true;
-        }
-        drop(g);
-        FRESH.notify_all();
         std::thread::sleep(tick.saturating_sub(top.elapsed()));
     }
 }
 
-/// The main screen straight from the graphics card (Desktop Duplication, as OBS and game
+/// The main screen, or the extra one, and the graphics card that draws it.
+fn output(extra: bool) -> windows::core::Result<(windows::Win32::Graphics::Dxgi::IDXGIAdapter, windows::Win32::Graphics::Dxgi::IDXGIOutput)> {
+    use windows::core::Interface;
+    use windows::Win32::Graphics::Dxgi::*;
+    let name = extra.then(|| crate::display::extra().filter(|e| e.at.is_some()).map(|e| e.name).unwrap_or_default());
+    unsafe {
+        let f: IDXGIFactory1 = CreateDXGIFactory1()?;
+        for i in 0.. {
+            let card = f.EnumAdapters1(i)?; // none left: DXGI_ERROR_NOT_FOUND
+            for o in 0.. {
+                let Ok(out) = card.EnumOutputs(o) else { break };
+                let d = out.GetDesc()?;
+                let it = match &name {
+                    Some(n) => String::from_utf16_lossy(&d.DeviceName).trim_end_matches('\0') == n,
+                    None => d.AttachedToDesktop.as_bool() && (d.DesktopCoordinates.left, d.DesktopCoordinates.top) == (0, 0),
+                };
+                if it {
+                    return Ok((card.cast()?, out));
+                }
+            }
+        }
+    }
+    unreachable!()
+}
+
+/// A screen straight from the graphics card (Desktop Duplication, as OBS and game
 /// streaming use): a millisecond or two a picture, and it says when nothing changed.
-struct Dup {
+pub struct Dup {
     ctx: windows::Win32::Graphics::Direct3D11::ID3D11DeviceContext,
     dup: windows::Win32::Graphics::Dxgi::IDXGIOutputDuplication,
     stage: windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
-    w: u32,
-    h: u32,
+    pub w: u32,
+    pub h: u32,
 }
 
 impl Dup {
-    fn new() -> windows::core::Result<Self> {
+    pub fn new(extra: bool) -> windows::core::Result<Self> {
         use windows::core::Interface;
         use windows::Win32::Graphics::{Direct3D::*, Direct3D11::*, Dxgi::Common::*, Dxgi::*};
         unsafe {
             let (mut dev, mut ctx) = (None, None);
-            D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx))?;
+            let (card, out) = output(extra)?;
+            D3D11CreateDevice(Some(&card), D3D_DRIVER_TYPE_UNKNOWN, Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx))?;
             let (dev, ctx): (ID3D11Device, _) = (dev.unwrap(), ctx.unwrap());
-            // ponytail: the first screen of the main graphics card; pick by position for laptops with two
-            let out: IDXGIOutput1 = dev.cast::<IDXGIDevice>()?.GetAdapter()?.EnumOutputs(0)?.cast()?;
-            let dup = out.DuplicateOutput(&dev)?;
+            let dup = out.cast::<IDXGIOutput1>()?.DuplicateOutput(&dev)?;
             let m = dup.GetDesc().ModeDesc;
             let desc = D3D11_TEXTURE2D_DESC {
                 Width: m.Width,
@@ -274,7 +801,7 @@ impl Dup {
     }
 
     /// Waits up to `ms` for the screen to change; then copies it into `px` (BGRA, top row first).
-    fn next(&mut self, ms: u32, px: &mut Vec<u8>) -> windows::core::Result<bool> {
+    pub fn next(&mut self, ms: u32, px: &mut Vec<u8>) -> windows::core::Result<bool> {
         use windows::core::Interface;
         use windows::Win32::Graphics::{Direct3D11::*, Dxgi::*};
         unsafe {
@@ -346,27 +873,73 @@ struct Encoder {
     api: windows::Win32::Media::MediaFoundation::ICodecAPI,
     w: u32,
     h: u32,
+    fps: u64,
     n: i64,
+    /// Graphics card: its events, and how many pictures it asked for.
+    ev: Option<(windows::Win32::Media::MediaFoundation::IMFMediaEventGenerator, u32)>,
+    /// Graphics card: when each picture still inside it went in, and how long the last one took.
+    sent: std::collections::VecDeque<Instant>,
+    took: Duration,
+}
+
+/// The graphics card has few encoders to give: hand this one back.
+impl Drop for Encoder {
+    fn drop(&mut self) {
+        use windows::core::Interface;
+        if self.ev.is_some() {
+            let _ = self.mft.cast::<windows::Win32::Media::MediaFoundation::IMFShutdown>().and_then(|s| unsafe { s.Shutdown() });
+        }
+    }
 }
 
 impl Encoder {
+    /// Windows' own, on the processor.
     fn new(w: u32, h: u32) -> windows::core::Result<Self> {
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+        let mft = unsafe { CoCreateInstance(&windows::Win32::Media::MediaFoundation::CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER) }?;
+        Self::with(mft, w, h, BITRATE, FPS / 2, None)
+    }
+
+    /// The encoder of the graphics card the pictures are on. A PC may list another card's too:
+    /// that one refuses them.
+    fn on_card(w: u32, h: u32, bits: u32, card: &windows::Win32::Media::MediaFoundation::IMFDXGIDeviceManager) -> windows::core::Result<Self> {
+        let mut r = Err(windows::core::Error::new(NO_ENCODER, "No graphics card encoder"));
+        for a in card_encoders()? {
+            r = unlocked(&a).and_then(|mft| Self::with(mft, w, h, bits, FPS, Some(card)));
+            if r.is_ok() {
+                break;
+            }
+        }
+        r.map_err(|e| windows::core::Error::new(NO_ENCODER, e.message()))
+    }
+
+    /// `card`: the graphics card the pictures are on.
+    fn with(
+        mft: windows::Win32::Media::MediaFoundation::IMFTransform,
+        w: u32,
+        h: u32,
+        bits: u32,
+        fps: u64,
+        card: Option<&windows::Win32::Media::MediaFoundation::IMFDXGIDeviceManager>,
+    ) -> windows::core::Result<Self> {
         use windows::core::Interface;
         use windows::Win32::Media::MediaFoundation::*;
-        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
         use windows::Win32::System::Variant::VARIANT;
         unsafe {
-            let mft: IMFTransform = CoCreateInstance(&CLSID_MSH264EncoderMFT, None, CLSCTX_INPROC_SERVER)?;
+            let ev = if card.is_some() { Some((mft.cast()?, 0)) } else { None };
+            if let Some(c) = card {
+                mft.ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER, c.as_raw() as usize)?;
+            }
             let api: ICodecAPI = mft.cast()?;
             let _ = api.SetValue(&CODECAPI_AVLowLatencyMode, &VARIANT::from(true));
             let _ = api.SetValue(&CODECAPI_AVEncCommonRateControlMode, &VARIANT::from(eAVEncCommonRateControlMode_CBR.0 as u32));
-            let _ = api.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(FPS as u32 * 10));
+            let _ = api.SetValue(&CODECAPI_AVEncMPVGOPSize, &VARIANT::from(fps as u32 * 10));
             let kind = |sub: &windows::core::GUID| -> windows::core::Result<IMFMediaType> {
                 let t = MFCreateMediaType()?;
                 t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
                 t.SetGUID(&MF_MT_SUBTYPE, sub)?;
                 t.SetUINT64(&MF_MT_FRAME_SIZE, (w as u64) << 32 | h as u64)?;
-                t.SetUINT64(&MF_MT_FRAME_RATE, FPS << 32 | 1)?;
+                t.SetUINT64(&MF_MT_FRAME_RATE, fps << 32 | 1)?;
                 t.SetUINT64(&MF_MT_PIXEL_ASPECT_RATIO, 1 << 32 | 1)?;
                 t.SetUINT32(&MF_MT_INTERLACE_MODE, MFVideoInterlace_Progressive.0 as u32)?;
                 t.SetUINT32(&MF_MT_YUV_MATRIX, MFVideoTransferMatrix_BT601.0 as u32)?;
@@ -374,18 +947,42 @@ impl Encoder {
                 Ok(t)
             };
             let out = kind(&MFVideoFormat_H264)?;
-            out.SetUINT32(&MF_MT_AVG_BITRATE, BITRATE)?;
+            out.SetUINT32(&MF_MT_AVG_BITRATE, bits)?;
             out.SetUINT32(&MF_MT_MPEG2_PROFILE, eAVEncH264VProfile_Base.0 as u32)?;
             mft.SetOutputType(0, &out, 0)?;
             mft.SetInputType(0, &kind(&MFVideoFormat_NV12)?, 0)?;
             mft.ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0)?;
             mft.ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0)?;
-            Ok(Self { mft, api, w, h, n: 0 })
+            Ok(Self { mft, api, w, h, fps, n: 0, ev, sent: Default::default(), took: Duration::ZERO })
         }
     }
 
     /// One frame in; whatever the encoder has ready out, each marked whole-picture (key) or not.
     fn encode(&mut self, nv12: &[u8], key: bool) -> windows::core::Result<Vec<(bool, Vec<u8>)>> {
+        use windows::Win32::Media::MediaFoundation::*;
+        unsafe {
+            let buf = MFCreateMemoryBuffer(nv12.len() as u32)?;
+            let mut p = std::ptr::null_mut();
+            buf.Lock(&mut p, None, None)?;
+            std::ptr::copy_nonoverlapping(nv12.as_ptr(), p, nv12.len());
+            buf.Unlock()?;
+            buf.SetCurrentLength(nv12.len() as u32)?;
+            self.feed(&buf, key)
+        }
+    }
+
+    /// A picture (NV12) on the graphics card in; as `encode`.
+    fn encode_card(&mut self, t: &windows::Win32::Graphics::Direct3D11::ID3D11Texture2D, key: bool) -> windows::core::Result<Vec<(bool, Vec<u8>)>> {
+        use windows::core::Interface;
+        use windows::Win32::Media::MediaFoundation::*;
+        unsafe {
+            let buf = MFCreateDXGISurfaceBuffer(&windows::Win32::Graphics::Direct3D11::ID3D11Texture2D::IID, t, 0, false)?;
+            buf.SetCurrentLength(buf.cast::<IMF2DBuffer>()?.GetContiguousLength()?)?;
+            self.feed(&buf, key)
+        }
+    }
+
+    fn feed(&mut self, buf: &windows::Win32::Media::MediaFoundation::IMFMediaBuffer, key: bool) -> windows::core::Result<Vec<(bool, Vec<u8>)>> {
         use std::mem::ManuallyDrop;
         use windows::Win32::Media::MediaFoundation::*;
         use windows::Win32::System::Variant::VARIANT;
@@ -393,21 +990,32 @@ impl Encoder {
             if key {
                 let _ = self.api.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &VARIANT::from(1u32));
             }
-            let buf = MFCreateMemoryBuffer(nv12.len() as u32)?;
-            let mut p = std::ptr::null_mut();
-            buf.Lock(&mut p, None, None)?;
-            std::ptr::copy_nonoverlapping(nv12.as_ptr(), p, nv12.len());
-            buf.Unlock()?;
-            buf.SetCurrentLength(nv12.len() as u32)?;
             let sample = MFCreateSample()?;
-            sample.AddBuffer(&buf)?;
-            let dur = 10_000_000 / FPS as i64; // 100 ns units
+            sample.AddBuffer(buf)?;
+            let dur = 10_000_000 / self.fps as i64; // 100 ns units
             sample.SetSampleTime(self.n * dur)?;
             sample.SetSampleDuration(dur)?;
             self.n += 1;
+            let mut out = vec![];
+            if self.ev.is_some() {
+                // It takes a moment to start; after that it asks for a picture at once.
+                let until = Instant::now() + Duration::from_secs(2);
+                while self.ev.as_ref().unwrap().1 == 0 {
+                    if Instant::now() > until {
+                        return Err(windows::core::Error::new(MF_E_NO_EVENTS_AVAILABLE, "The graphics card's encoder didn't answer"));
+                    }
+                    if !self.pump(&mut out)? {
+                        std::thread::sleep(Duration::from_micros(500));
+                    }
+                }
+                self.ev.as_mut().unwrap().1 -= 1;
+                self.mft.ProcessInput(0, &sample, 0)?;
+                // Its video comes a few ms later (`pump`): the next picture needn't wait for it.
+                self.sent.push_back(Instant::now());
+                return Ok(out);
+            }
             self.mft.ProcessInput(0, &sample, 0)?;
 
-            let mut out = vec![];
             loop {
                 let info = self.mft.GetOutputStreamInfo(0)?;
                 let own = info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES.0) as u32 != 0;
@@ -447,6 +1055,75 @@ impl Encoder {
     }
 }
 
+impl Encoder {
+    /// Graphics card: handle one of its events. False: none waiting.
+    fn pump(&mut self, out: &mut Vec<(bool, Vec<u8>)>) -> windows::core::Result<bool> {
+        use std::mem::ManuallyDrop;
+        use windows::Win32::Media::MediaFoundation::*;
+        let (ev, need) = self.ev.as_mut().unwrap();
+        unsafe {
+            let e = match ev.GetEvent(MF_EVENT_FLAG_NO_WAIT) {
+                Err(e) if e.code() == MF_E_NO_EVENTS_AVAILABLE => {
+                    return Ok(false);
+                }
+                e => e?,
+            };
+            let kind = e.GetType()?;
+            if kind == METransformNeedInput.0 as u32 {
+                *need += 1;
+            } else if kind == METransformHaveOutput.0 as u32 {
+                let mut db = [MFT_OUTPUT_DATA_BUFFER { dwStreamID: 0, pSample: ManuallyDrop::new(None), dwStatus: 0, pEvents: ManuallyDrop::new(None) }];
+                let mut status = 0;
+                let r = self.mft.ProcessOutput(0, &mut db, &mut status);
+                let got = ManuallyDrop::take(&mut db[0].pSample);
+                drop(ManuallyDrop::take(&mut db[0].pEvents));
+                if matches!(&r, Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE) {
+                    self.mft.SetOutputType(0, &self.mft.GetOutputAvailableType(0, 0)?, 0)?;
+                    return Ok(true);
+                }
+                r?;
+                if let Some(s) = got {
+                    let b = s.ConvertToContiguousBuffer()?;
+                    let (mut p, mut len) = (std::ptr::null_mut(), 0u32);
+                    b.Lock(&mut p, None, Some(&mut len))?;
+                    let data = std::slice::from_raw_parts(p, len as usize).to_vec();
+                    b.Unlock()?;
+                    out.push((has_idr(&data), data));
+                    self.took = self.sent.pop_front().map(|t| t.elapsed()).unwrap_or_default();
+                }
+            }
+            Ok(true)
+        }
+    }
+}
+
+/// This PC's graphics card can't encode: Windows' own encoder does it.
+const NO_ENCODER: windows::core::HRESULT = windows::Win32::Media::MediaFoundation::MF_E_TOPO_CODEC_NOT_FOUND;
+
+/// The graphics cards' H.264 encoders (Intel Quick Sync and the like).
+fn card_encoders() -> windows::core::Result<Vec<windows::Win32::Media::MediaFoundation::IMFActivate>> {
+    use windows::Win32::Media::MediaFoundation::*;
+    use windows::Win32::System::Com::CoTaskMemFree;
+    let kind = |sub| MFT_REGISTER_TYPE_INFO { guidMajorType: MFMediaType_Video, guidSubtype: sub };
+    let (input, output) = (kind(MFVideoFormat_NV12), kind(MFVideoFormat_H264));
+    unsafe {
+        let (mut list, mut n) = (std::ptr::null_mut(), 0);
+        MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER, Some(&input), Some(&output), &mut list, &mut n)?;
+        let all = (0..n as usize).filter_map(|i| (*list.add(i)).take()).collect();
+        CoTaskMemFree(Some(list as *const _));
+        Ok(all)
+    }
+}
+
+fn unlocked(a: &windows::Win32::Media::MediaFoundation::IMFActivate) -> windows::core::Result<windows::Win32::Media::MediaFoundation::IMFTransform> {
+    use windows::Win32::Media::MediaFoundation::*;
+    unsafe {
+        let mft: IMFTransform = a.ActivateObject()?;
+        mft.GetAttributes()?.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
+        Ok(mft)
+    }
+}
+
 /// Whether H.264 data (Annex B) holds a whole picture (an IDR slice).
 fn has_idr(d: &[u8]) -> bool {
     d.windows(4).any(|w| w[..3] == [0, 0, 1] && w[3] & 0x1f == 5)
@@ -455,6 +1132,44 @@ fn has_idr(d: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pace_follows_the_connection() {
+        let mut p = Pace::new();
+        let run = |p: &mut Pace, n: u32, net: f32| (0..n).filter(|_| p.next(net, 8.0)).count();
+        assert_eq!(run(&mut p, 20, 20.0), 0); // all well: as it is
+        assert_eq!((p.width(1600, 1920), p.bitrate(1600, 720)), (1600, 6_912_000));
+        assert_eq!(run(&mut p, 2, 200.0), 0); // a hiccup isn't a reason
+        assert_eq!(run(&mut p, 1, 20.0), 0);
+        // Piling up: first a lower quality, then smaller too, and no less than the last step.
+        assert_eq!(run(&mut p, 3, 200.0), 1);
+        assert_eq!((p.width(1600, 1920), p.bitrate(1600, 720)), (1600, 3_456_000));
+        assert_eq!(run(&mut p, 60, 200.0), STEPS.len() - 2);
+        assert_eq!(p.width(1600, 1920), 800);
+        // Good again: one step back, only after a while.
+        assert_eq!((run(&mut p, 79, 20.0), run(&mut p, 1, 20.0)), (0, 1));
+        assert_eq!(p.width(1600, 1920), 1200);
+        // Far away, but nothing piling up.
+        let mut far = Pace::new();
+        assert!((0..20).all(|_| !far.next(130.0, 121.0)));
+    }
+
+    #[test]
+    fn answers_hold_the_video_back() {
+        let push = Push { peer: "a".into(), sent: (0..4).map(|t| Sent { t, at: Instant::now(), made: Duration::ZERO, key: t == 2 }).collect(), last: Second::default() };
+        *LIVE.lock().unwrap() = Some(Live { id: 0, extra: false, q: vec![], want_key: false, asked: Instant::now(), size: (0, 0), ms: (0, 0), push: Some(push) });
+        let room = || LIVE.lock().unwrap().as_ref().unwrap().room(0);
+        assert!(!room());
+        answer("b", &json!({"t": 3})); // someone else's
+        assert!(!room());
+        assert!(video("b", &json!({"push": true}), false).is_err()); // one viewer at a time
+        answer("a", &json!({"t": 1, "key": true})); // a whole one is on its way already
+        assert!(!LIVE.lock().unwrap().as_ref().unwrap().want_key);
+        answer("a", &json!({"t": 2, "key": true}));
+        let g = LIVE.lock().unwrap().take().unwrap();
+        assert!(g.room(2) && !g.room(3) && g.want_key);
+        assert_eq!(g.push.unwrap().last.answers, 3);
+    }
 
     #[test]
     fn nv12_colours() {
@@ -486,7 +1201,7 @@ mod tests {
         crate::winmedia::com();
         unsafe { windows::Win32::Media::MediaFoundation::MFStartup(windows::Win32::Media::MediaFoundation::MF_VERSION, 0) }.unwrap();
         let _ = unsafe { windows::Win32::UI::WindowsAndMessaging::SetProcessDPIAware() };
-        let mut d = Dup::new().unwrap();
+        let mut d = Dup::new(false).unwrap();
         let mut px = vec![];
         let first = d.next(500, &mut px);
         assert!(first.as_ref().is_ok_and(|&c| c), "no first picture: {first:?}");

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 
 const NAMES = `ArrowDownToLine ArrowLeft ArrowUpFromLine AudioLines BatteryCharging Bell Camera Check ChevronLeft
 ChevronRight ClipboardCopy Copy CornerDownLeft Delete Download File Files FileText Folder FolderOpen FolderUp Globe
-HardDrive Inbox Keyboard LayoutGrid Loader2 Lock MessageSquare Mic Minimize2 Monitor MonitorSmartphone Moon
+HardDrive Inbox Keyboard LayoutGrid Loader2 Lock MessageSquare Mic Minimize2 Monitor MonitorSmartphone MonitorUp Moon
 MousePointer2 Music Paperclip Pause Pencil Play Plus Power Presentation Printer RefreshCw RotateCcw ScanLine Send
 Settings ShieldCheck SkipBack SkipForward Smartphone Square Sun Sunrise Trash2 Undo2 Volume1 Volume2 VolumeX Wifi X
 ZoomIn ZoomOut`.split(/\s+/);

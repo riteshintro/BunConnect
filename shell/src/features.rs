@@ -3,7 +3,8 @@
 //! the PC's printers, PC sound on the phone, and the phone's mic and camera on the PC.
 //!
 //! Every feature but chat needs the receiving device's consent per peer (`Node::allowed`):
-//! "control" (input, links, clipboard, media, sound, mic, camera, power), "photos", "notifs", "print".
+//! "control" (input, links, clipboard, media, sound, mic, camera, power), "photos", "notifs", "print",
+//! "display" (be this PC's second screen: see and touch the extra screen, nothing else of the PC).
 //! Phone status and ringing need none: any paired device may see the battery or find the phone.
 //! "clipboard": both sides turn it on to share their clipboards (see clip.rs).
 //! A request without it asks the local user (an `ask` event) and fails; fire-and-forget input
@@ -140,24 +141,44 @@ const CONTROL_OPS: &[&str] = &[
     "macs", "quick_get", "torch", "volume", "ringer", "screen", "video", "to",
 ];
 /// Fire-and-forget input: dropped without asking (the remote asks with "control" first).
-const INPUT_OPS: &[&str] = &["mv", "to", "btn", "scroll", "key", "combo", "text", "mic"];
+const INPUT_OPS: &[&str] = &["mv", "to", "btn", "scroll", "key", "combo", "text", "mic", "touch", "point"];
 
-fn handle(f: &Feat, peer: &str, v: Value) -> R<Value> {
-    let op = v["op"].as_str().unwrap_or("").to_string();
-    let need = match op.as_str() {
-        "notif" => return on_notif(f, peer, v).map(|_| Value::Null),
-        "chat" => return on_chat(f, peer, &v),
-        "pcm" => return on_pcm(f, peer, v),
-        "phone_status" => return on_status(f, peer, v),
-        "ring" => return ring(&v),
+/// The permission a message needs. None: nothing this version knows.
+fn needs(op: &str) -> Option<&'static str> {
+    Some(match op {
+        // A second screen sees and touches the extra screen; "control" isn't needed, and isn't given.
+        #[cfg(windows)]
+        "display" | "touch" | "point" | "display_off" => "display",
         o if CONTROL_OPS.contains(&o) => "control",
         "photos" | "thumb" | "photo_get" | "photo_png" => "photos",
         "ls" | "file_get" => "files",
         "notif_reply" => "notifs",
         "printers" | "print" => "print",
         "clip_sync" => "clipboard",
-        _ => return Err("Not supported by this version".into()),
-    };
+        _ => return None,
+    })
+}
+
+fn handle(f: &Feat, peer: &str, v: Value) -> R<Value> {
+    let op = v["op"].as_str().unwrap_or("").to_string();
+    match op.as_str() {
+        "notif" => return on_notif(f, peer, v).map(|_| Value::Null),
+        "chat" => return on_chat(f, peer, &v),
+        "pcm" => return on_pcm(f, peer, v),
+        "phone_status" => return on_status(f, peer, v),
+        "ring" => return ring(&v),
+        // Counts only from the device the video goes to.
+        #[cfg(windows)]
+        "video_ack" => {
+            crate::screen::answer(peer, &v);
+            return Ok(Value::Null);
+        }
+        // "Second screen" clicked on a paired PC: show its extra screen here.
+        "display_open" => return display_open(f, peer),
+        "display_closed" => return display_closed(f, peer),
+        _ => {}
+    }
+    let need = needs(&op).ok_or(crate::TOO_OLD)?;
     if !f.node.allowed(peer, need) {
         // Input is dropped quietly (the remote asked with "control" first); anything else asks here.
         if INPUT_OPS.contains(&op.as_str()) {
@@ -271,7 +292,22 @@ fn platform(f: &Feat, _peer: &str, op: &str, v: Value) -> R<Value> {
         #[cfg(windows)]
         "screen" => crate::screen::frame(v["w"].as_u64().unwrap_or(1280)),
         #[cfg(windows)]
-        "video" => crate::screen::video(&v),
+        "video" => crate::screen::video(_peer, &v, false),
+        // The same video, of the extra screen, which goes on for it.
+        #[cfg(windows)]
+        "display" => crate::screen::video(_peer, &v, true),
+        // Only from the device the screen is on for, late fingers of another one are dropped.
+        #[cfg(windows)]
+        "touch" | "point" if crate::second::shown_for().as_deref() != Some(_peer) => Ok(Value::Null),
+        #[cfg(windows)]
+        "touch" => crate::touch::touch(&v).map(|_| Value::Null),
+        #[cfg(windows)]
+        "point" => point(f, &v),
+        #[cfg(windows)]
+        "display_off" => {
+            crate::second::left(_peer);
+            Ok(Value::Null)
+        }
         "file_get" => {
             let ticket = v["ticket"].as_str().ok_or("Bad request")?.to_string();
             let paths: Vec<PathBuf> = serde_json::from_value(v["paths"].clone()).map_err(|e| e.to_string())?;
@@ -283,6 +319,43 @@ fn platform(f: &Feat, _peer: &str, op: &str, v: Value) -> R<Value> {
         }
         _ => input(f, op, &v),
     }
+}
+
+/// A second screen's own mouse: always to a spot of the extra screen first, and then `b` (with
+/// `d`: down or up) or the wheel there, so it can't click anywhere else.
+#[cfg(windows)]
+fn point(f: &Feat, v: &Value) -> R<Value> {
+    input(f, "to", &json!({"x": v["x"], "y": v["y"], "extra": true}))?;
+    if v["b"].is_string() {
+        input(f, "btn", &json!({"b": v["b"], "d": v["d"]}))?;
+    }
+    if v["sx"].is_number() || v["sy"].is_number() {
+        input(f, "scroll", &json!({"x": v["sx"], "y": v["sy"]}))?;
+    }
+    Ok(Value::Null)
+}
+
+/// A paired PC wants this device as its second screen: the UI opens it, or asks.
+#[cfg(not(target_os = "android"))]
+fn display_open(f: &Feat, peer: &str) -> R<Value> {
+    if !cfg!(windows) || !f.node.peers().iter().any(|p| p.id == peer && p.platform == "windows") {
+        return Err("Not supported on this device".into());
+    }
+    f.emit(json!({"type": "display_open", "peer": peer}));
+    Ok(Value::Null)
+}
+
+#[cfg(target_os = "android")]
+fn display_open(f: &Feat, peer: &str) -> R<Value> {
+    crate::android::call(&json!({"op": "display_open", "peer": peer, "name": peer_name(f, peer)}))
+}
+
+/// The PC whose second screen this is stopped it.
+fn display_closed(f: &Feat, peer: &str) -> R<Value> {
+    #[cfg(windows)]
+    crate::viewer::close(peer);
+    f.emit(json!({"type": "display_closed", "peer": peer}));
+    Ok(Value::Null)
 }
 
 /// One folder of this PC for a phone to browse; "" lists the main folders and the drives.
@@ -595,7 +668,7 @@ fn print(_: &Feat, _: &str, _: &Value) -> R<Value> {
 /// PC sound arrives only on phones.
 #[cfg(not(target_os = "android"))]
 fn on_pcm(_: &Feat, _: &str, _: Value) -> R<Value> {
-    Err("Not supported by this version".into())
+    Err(crate::TOO_OLD.into())
 }
 
 #[cfg(not(target_os = "android"))]
@@ -1043,6 +1116,18 @@ mod tests {
         assert_eq!(otp("Order #12345678 has shipped"), None, "no code wording");
         assert_eq!(otp("Your code: call 9876543210"), None, "phone numbers are too long");
         assert_eq!(otp("Promo code SAVE2024 applied"), None, "glued to letters");
+    }
+
+    #[test]
+    fn a_second_screen_gets_only_its_screen() {
+        for op in ["display", "touch", "point", "display_off"] {
+            assert_eq!(needs(op), Some("display"), "{op}");
+        }
+        // The PC's own screen, its mouse anywhere, keys and the rest: not with that.
+        for op in ["video", "screen", "to", "mv", "btn", "key", "text", "clip", "power", "listen"] {
+            assert_eq!(needs(op), Some("control"), "{op}");
+        }
+        assert_eq!(needs("format_c"), None);
     }
 
     #[test]

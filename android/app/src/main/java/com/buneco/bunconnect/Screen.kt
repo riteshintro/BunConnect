@@ -3,6 +3,7 @@ package com.buneco.bunconnect
 import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.media.MediaCodec
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.HandlerThread
@@ -51,6 +52,7 @@ import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -68,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -91,25 +94,26 @@ private fun dist(a: Offset, b: Offset) = hypot(a.x - b.x, a.y - b.y)
 private fun mid(a: Offset, b: Offset) = Offset((a.x + b.x) / 2, (a.y + b.y) / 2)
 
 
-/** The phone's own H.264 decoder, drawing straight onto `surface`. */
-private class Decoder(val surface: Surface, w: Int, h: Int, sps: ByteArray, pps: ByteArray) {
+/** The phone's own H.264 decoder, drawing straight onto `surface`. `onOut`: the picture of this stream time is done. */
+private class Decoder(val surface: Surface, w: Int, h: Int, sps: ByteArray, pps: ByteArray, private val onOut: (Long) -> Unit) {
     private val thread = HandlerThread("video").apply { start() }
     private val free = LinkedBlockingQueue<Int>()
     @Volatile var failed = false
     /** Stream time of the last picture shown (or of the last whole picture fed). */
     @Volatile private var shownT = 0L
+    @Volatile private var fedT = -1L
+    @Volatile private var outT = -1L
+    /** It still has the last picture it was given. */
+    val holding get() = fedT != outT
     private val codec: MediaCodec = try {
-        try {
-            open(w, h, sps, pps, true)
-        } catch (_: Exception) {
-            open(w, h, sps, pps, false) // some decoders refuse the low-latency mode
-        }
+        // Some decoders refuse one wish or the other.
+        runCatching { open(w, h, sps, pps, 2) }.recoverCatching { open(w, h, sps, pps, 1) }.getOrElse { open(w, h, sps, pps, 0) }
     } catch (e: Exception) {
         thread.quitSafely()
         throw e
     }
 
-    private fun open(w: Int, h: Int, sps: ByteArray, pps: ByteArray, low: Boolean): MediaCodec {
+    private fun open(w: Int, h: Int, sps: ByteArray, pps: ByteArray, wishes: Int): MediaCodec {
         val c = MediaCodec.createDecoderByType("video/avc")
         try {
             c.setCallback(object : MediaCodec.Callback() {
@@ -119,7 +123,9 @@ private class Decoder(val surface: Surface, w: Int, h: Int, sps: ByteArray, pps:
 
                 override fun onOutputBufferAvailable(c: MediaCodec, i: Int, info: MediaCodec.BufferInfo) {
                     shownT = info.presentationTimeUs
+                    outT = shownT
                     runCatching { c.releaseOutputBuffer(i, true) }
+                    onOut(shownT)
                 }
 
                 override fun onError(c: MediaCodec, e: MediaCodec.CodecException) {
@@ -132,7 +138,12 @@ private class Decoder(val surface: Surface, w: Int, h: Int, sps: ByteArray, pps:
                 setByteBuffer("csd-0", ByteBuffer.wrap(sps))
                 setByteBuffer("csd-1", ByteBuffer.wrap(pps))
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, maxOf(w * h, 1 shl 20))
-                if (low) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                if (wishes > 0) setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+                if (wishes > 1) {
+                    setInteger("vendor.qti-ext-dec-low-latency.enable", 1) // Qualcomm's own, for phones without the above
+                    setInteger(MediaFormat.KEY_PRIORITY, 0)
+                    setInteger(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt()) // at full speed, not just at 60 a second
+                }
             }
             c.configure(f, surface, null, 0)
             c.start()
@@ -156,6 +167,7 @@ private class Decoder(val surface: Surface, w: Int, h: Int, sps: ByteArray, pps:
         } else {
             buf.clear()
             buf.put(data)
+            fedT = t
             if (key) shownT = t // a fresh start: nothing before it matters
             codec.queueInputBuffer(i, 0, data.size, t, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
             true
@@ -172,75 +184,136 @@ private class Decoder(val surface: Surface, w: Int, h: Int, sps: ByteArray, pps:
     }
 }
 
-/** Live video of the PC screen, played by the phone's own decoder. False: this phone can't play it. */
-private suspend fun video(peer: String, surfaces: MutableStateFlow<Surface?>, onSize: (Int, Int) -> Unit, onErr: (String) -> Unit): Boolean {
+/** The widest picture of this shape (at most `w` wide) that the device's own video chip plays at 60 a second.
+ *  Anything bigger would go to Android's software decoder: many frames late. */
+internal fun playable(w: Int, h: Int): Int {
+    val chip = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .firstOrNull { !it.isEncoder && it.isHardwareAccelerated && "video/avc" in it.supportedTypes && !it.name.endsWith(".secure") }
+        ?.getCapabilitiesForType("video/avc")?.videoCapabilities ?: return w
+    return widest(w, h) { a, b -> chip.areSizeAndRateSupported(a, b, 60.0) }
+}
+
+internal fun widest(w: Int, h: Int, ok: (Int, Int) -> Boolean): Int =
+    (sequenceOf(w) + (w / 16 * 16 downTo 640 step 16)).firstOrNull { ok(it and 1.inv(), (it.toLong() * h / w).toInt() and 1.inv()) } ?: w
+
+/** Live video of the PC screen, played by the phone's own decoder. The PC sends it as it is made,
+ *  and each picture is answered; an older PC is asked again and again instead. `second`: what to
+ *  ask with for the PC's extra screen (SecondScreen.kt). False: this phone can't play it. */
+internal suspend fun video(
+    peer: String, width: Int, surfaces: MutableStateFlow<Surface?>, second: JSONObject? = null,
+    onSize: (Int, Int) -> Unit, onErr: (String) -> Unit,
+): Boolean {
     var dec: Decoder? = null
     var key = true // ask for a whole picture: at the start, and after anything goes wrong
     var fails = 0
     var skip = false // fell behind: wait for the next whole picture
+    // Each pushed picture is answered when it is decoded: a phone that can't decode them all gets fewer,
+    // instead of ever older ones. At once for a decoder that keeps the last ones to itself.
+    var atOnce = false
+    var pushed = false // not by an older PC, which doesn't know answers
+    val answers = Sender(peer)
+    fun answer(t: Long, key: Boolean) = answers.send("op" to "video_ack", "t" to t, "key" to key)
     var w = 0
     var h = 0
+
+    fun size(nw: Int, nh: Int) {
+        if (nw <= 0 || (nw == w && nh == h)) return
+        w = nw
+        h = nh
+        onSize(w, h)
+        dec?.release() // a new size: start again at the next whole picture
+        dec = null
+    }
+
+    /** One picture, whole or not (`k`), into the decoder. False: this phone can't play the video. */
+    suspend fun play(data: ByteArray, k: Boolean, t: Long): Boolean {
+        dec?.let {
+            if (it.failed || it.surface !== surfaces.value) {
+                if (it.failed) fails++
+                it.release()
+                dec = null
+            }
+        }
+        // A slow phone skips ahead to the next whole picture instead of falling further behind.
+        if (k) skip = false
+        else if (dec?.behind(t) == true) skip = true
+        if (skip || (dec == null && !k)) {
+            key = true // can't start in the middle: wait for a whole picture
+            return true
+        }
+        val d = dec ?: run {
+            if (fails >= 3) return false
+            val ps = nals(data)
+            val sps = ps.firstOrNull { it.first == 7 }?.second ?: return false
+            val pps = ps.firstOrNull { it.first == 8 }?.second ?: return false
+            val s = surfaces.value ?: surfaces.filterNotNull().first()
+            try {
+                Decoder(s, w.takeIf { it > 0 } ?: 1920, h.takeIf { it > 0 } ?: 1080, sps, pps) { if (pushed) answer(it, false) }
+            } catch (_: Exception) {
+                return false
+            }
+        }
+        dec = d
+        if (!d.feed(data, t, k)) {
+            skip = true
+            key = true
+        }
+        return true
+    }
+
+    val q = LinkedBlockingQueue<ByteArray>()
+    Bunc.video = peer to q
     try {
         while (true) {
+            if (key) q.clear()
             val r = try {
-                api("ext_request", "peer" to peer, "v" to json("op" to "video", "w" to 1920, "key" to key)) as JSONObject
+                val v = (second ?: JSONObject()).put("op", if (second == null) "video" else "display").put("key", key).put("push", true).put("w", width)
+                api("ext_request", "peer" to peer, "v" to v) as JSONObject
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                onErr(e.message ?: "Error")
+                // An app there that doesn't know second screens.
+                val old = second != null && e.message == "Not supported by this version"
+                onErr(if (old) "Update Bun Connect on the PC first." else e.message ?: "Error")
                 key = true
                 delay(2000)
                 continue
             }
             key = false
+            second?.remove("start") // only opening it by hand starts one that was stopped on the PC
             onErr("")
-            if (r.optInt("w") > 0 && (r.optInt("w") != w || r.optInt("h") != h)) {
-                w = r.getInt("w")
-                h = r.getInt("h")
-                onSize(w, h)
-                dec?.release() // a new size: start again at the next whole picture
-                dec = null
+            pushed = r.optBoolean("push")
+            if (!pushed) { // an older PC: the video made since the last time
+                size(r.optInt("w"), r.optInt("h"))
+                for (c in r.optJSONArray("chunks").objects()) {
+                    if (!play(Base64.decode(c.getString("d"), Base64.DEFAULT), c.optBoolean("k"), c.optLong("t"))) return false
+                }
+                continue
             }
-            for (c in r.optJSONArray("chunks").objects()) {
-                val data = Base64.decode(c.getString("d"), Base64.DEFAULT)
-                val k = c.optBoolean("k")
-                val t = c.optLong("t")
-                if (dec != null && (dec.failed || dec.surface !== surfaces.value)) {
-                    if (dec.failed) fails++
-                    dec.release()
-                    dec = null
-                }
-                // A slow phone skips ahead to the next whole picture instead of falling further behind.
-                if (k) skip = false
-                else if (dec?.behind(t) == true) skip = true
-                if (skip) {
-                    key = true
-                    continue
-                }
-                if (dec == null) {
-                    if (!k) {
-                        key = true // can't start in the middle: wait for a whole picture
-                        continue
+            // A silent second means nothing moved, or the PC is gone: asking again tells which.
+            while (true) {
+                val p = runInterruptible(Dispatchers.IO) { q.poll(1, TimeUnit.SECONDS) }
+                if (p == null) {
+                    if (dec?.holding == true && !atOnce) {
+                        atOnce = true
+                        key = true
                     }
-                    if (fails >= 3) return false
-                    val ps = nals(data)
-                    val sps = ps.firstOrNull { it.first == 7 }?.second ?: return false
-                    val pps = ps.firstOrNull { it.first == 8 }?.second ?: return false
-                    val s = surfaces.value ?: surfaces.filterNotNull().first()
-                    dec = try {
-                        Decoder(s, w.takeIf { it > 0 } ?: 1920, h.takeIf { it > 0 } ?: 1080, sps, pps)
-                    } catch (_: Exception) {
-                        return false
-                    }
+                    break
                 }
-                if (!dec.feed(data, t, k)) {
-                    skip = true
-                    key = true
-                }
+                if (p.size < 13) continue
+                val b = ByteBuffer.wrap(p)
+                val k = b.get().toInt() != 0
+                val t = b.long
+                size(b.short.toInt() and 0xffff, b.short.toInt() and 0xffff)
+                if (!play(p.copyOfRange(b.position(), p.size), k, t)) return false
+                if (key || atOnce) answer(t, key) // not decoded, if `key`
+                key = false
             }
         }
     } finally {
+        if (Bunc.video?.second === q) Bunc.video = null
         dec?.release()
+        answers.close()
     }
 }
 
@@ -285,9 +358,12 @@ fun PcScreen(p: Peer) {
     LaunchedEffect(box) { view = ScreenView() } // turned the phone: start from the whole screen
 
     // Live video of the PC screen; JPEG pictures one after another if this phone can't play it.
+    val px = LocalContext.current.resources.displayMetrics
     LaunchedEffect(p.id) {
         withContext(Dispatchers.Default) {
-            val ok = video(p.id, surfaces, { w, h -> frame = Frame(w, h, null) }) { err = it }
+            val w = maxOf(1920, px.widthPixels, px.heightPixels) // more than a small phone shows, for zooming in
+            // ponytail: as if every PC screen were 16:9; the PC would have to take a height too for the others
+            val ok = video(p.id, playable(w, w * 9 / 16), surfaces, onSize = { w, h -> frame = Frame(w, h, null) }) { err = it }
             if (ok) return@withContext
             while (true) {
                 try {
@@ -422,25 +498,7 @@ fun PcScreen(p: Peer) {
                             },
                     ) {
                         if (f.jpg != null) Image(f.jpg, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
-                        else AndroidView({ ctx ->
-                            TextureView(ctx).apply {
-                                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                                        surfaces.value = Surface(st)
-                                    }
-
-                                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
-
-                                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                        surfaces.value?.release()
-                                        surfaces.value = null
-                                        return true
-                                    }
-
-                                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-                                }
-                            }
-                        }, Modifier.fillMaxSize())
+                        else VideoSurface(surfaces)
                     }
                 }
                 if (f == null || err.isNotEmpty()) Overlay(err.ifEmpty { "Connecting to ${p.name}…" }, Modifier.align(Alignment.TopCenter).padding(top = 8.dp).widthIn(max = 288.dp), 14.sp)
@@ -481,8 +539,30 @@ fun PcScreen(p: Peer) {
     }
 }
 
+/** Where the decoder draws. */
 @Composable
-private fun Overlay(text: String, modifier: Modifier, size: androidx.compose.ui.unit.TextUnit) = Text(
+internal fun VideoSurface(surfaces: MutableStateFlow<Surface?>) = AndroidView({ ctx ->
+    TextureView(ctx).apply {
+        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                surfaces.value = Surface(st)
+            }
+
+            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+
+            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                surfaces.value?.release()
+                surfaces.value = null
+                return true
+            }
+
+            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+        }
+    }
+}, Modifier.fillMaxSize())
+
+@Composable
+internal fun Overlay(text: String, modifier: Modifier, size: androidx.compose.ui.unit.TextUnit) = Text(
     text,
     modifier.clip(RoundedCornerShape(4.dp)).background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 10.dp, vertical = 5.dp),
     color = Color.White.copy(alpha = 0.85f), fontSize = size, textAlign = TextAlign.Center,

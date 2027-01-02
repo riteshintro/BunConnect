@@ -67,6 +67,17 @@ PRIVATE BY DESIGN
 
 For the phone features, you also need the free Bun Connect app on your Android phone (Android 11 or later): get it from https://riteshintro.github.io/BunConnect/
 
+## For 0.3.0 (checked 2027-01-02, not submitted)
+
+The page can stay as it is: nothing has to be added. The Store copy can't add a screen to its own PC and doesn't
+mention the driver (policy 10.2.4: apps generally may not depend on drivers that aren't Microsoft's). It can be the second
+screen of another PC, which needs no driver here. Only if you want to say so:
+
+- What's new: "Use this PC as a second screen for another PC that runs Bun Connect: open that PC and click Be its screen."
+- Notes for certification: "Be its screen shows another paired PC's video full screen (Esc closes it). It installs and needs no driver."
+
+Don't write "second screen for your phone", and don't link to the driver: a reviewer could read it as a dependency.
+
 ## What's new in this version
 
 0.2.5:

@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-  Builds, signs and publishes a Bun Connect release on GitHub: the Windows installer and the Android APK, plus
-  latest.json, which both apps update from. Also repacks the Microsoft Store package for Partner Center.
+  Builds, signs and publishes a Bun Connect release on GitHub: the Windows installer, the Android APK and the
+  second screen's driver setup (the website links to the latest release's), plus latest.json, which both apps
+  update from. Also repacks the Microsoft Store package for Partner Center.
 
   ./scripts/release.ps1 notes.md              build, sign and publish v<version> with notes.md as its text
   ./scripts/release.ps1 notes.md -DryRun      build and sign only, into <target>\github-release
@@ -65,6 +66,11 @@ function KeyId([string]$b64) { $t = [Text.Encoding]::UTF8.GetString([Convert]::F
 $pub = [regex]::Match((Get-Content (Join-Path $root "desktop\src\jobs.rs") -Raw), 'const PUBKEY: &str = "([^"]+)"').Groups[1].Value
 if ((KeyId $sig) -ne (KeyId $pub)) { throw "The installer was signed with another key than the one the apps check." }
 
+# The second screen's driver: a download of its own, in every release, so the website's link always works.
+& (Join-Path $PSScriptRoot "build-driver.ps1") | Out-Null
+$driver = Join-Path $out "Bun-Connect-Second-Screen-Setup-x64.exe"
+Copy-Item (Join-Path $target "installer\Bun-Connect-Second-Screen-Setup-x64.exe") $driver
+
 # Android: the APK for 64- and 32-bit ARM, 16 KB aligned and signed with the release key (v3: Android 11+).
 Write-Host "Building the APK..."
 Push-Location (Join-Path $root "android")
@@ -93,7 +99,7 @@ $latest = [ordered]@{
   android = @{ url = "$url/Bun-Connect-Android.apk" }
 }
 [IO.File]::WriteAllText((Join-Path $out "latest.json"), ($latest | ConvertTo-Json -Depth 5 -Compress) + "`n")
-$sums = foreach ($f in $setup, $apk) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
+$sums = foreach ($f in $setup, $apk, $driver) { "{0}  {1}" -f (Get-FileHash $f -Algorithm SHA256).Hash.ToLower(), (Split-Path $f -Leaf) }
 [IO.File]::WriteAllText((Join-Path $out "SHA256SUMS.txt"), ($sums -join "`n") + "`n")
 $fence = '```'
 [IO.File]::WriteAllText((Join-Path $out "notes.md"), "$($notesText.TrimEnd())`n`n## SHA-256`n`n$fence`n$($sums -join "`n")`n$fence`n")
@@ -104,7 +110,7 @@ Write-Host "Store package: $(Join-Path $target "msix\BunConnect_$ver.0_x64.msix"
 
 if ($DryRun) { Write-Host "Built into $out (not published)."; return }
 gh release create "v$ver" --repo $repo --target main --title "Bun Connect $ver" --notes-file (Join-Path $out "notes.md") `
-  $setup $apk (Join-Path $out "SHA256SUMS.txt") (Join-Path $out "latest.json")
+  $setup $apk $driver (Join-Path $out "SHA256SUMS.txt") (Join-Path $out "latest.json")
 if ($LASTEXITCODE) { throw "gh release create failed" }
 # The apps and the website read releases/latest.
 $live = (curl.exe -fsSL "https://github.com/$repo/releases/latest/download/latest.json") | ConvertFrom-Json

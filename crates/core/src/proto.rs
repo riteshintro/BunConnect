@@ -1,5 +1,6 @@
 //! Wire format. Every frame is `[u32 BE length][u8 kind][payload]` inside TLS.
-//! kind 0 = JSON `Message`, kind 1 = file data `[u64 BE job][bytes]`.
+//! kind 0 = JSON `Message`, kind 1 = file data `[u64 BE job][bytes]`, kind 2 = live video `[bytes]`.
+//! Older builds close the connection on kind 2: send it only to a device that asked for it.
 
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -65,6 +66,7 @@ pub const CHUNK: usize = 128 * 1024;
 pub enum Frame {
     Msg(Message),
     Data(u64, Vec<u8>),
+    Video(Vec<u8>),
 }
 
 pub async fn write_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &Message) -> std::io::Result<()> {
@@ -73,6 +75,10 @@ pub async fn write_msg<W: AsyncWrite + Unpin>(w: &mut W, m: &Message) -> std::io
 
 pub async fn write_data<W: AsyncWrite + Unpin>(w: &mut W, job: u64, data: &[u8]) -> std::io::Result<()> {
     write_frame(w, 1, &[&job.to_be_bytes(), data]).await
+}
+
+pub async fn write_video<W: AsyncWrite + Unpin>(w: &mut W, data: &[u8]) -> std::io::Result<()> {
+    write_frame(w, 2, &[data]).await
 }
 
 async fn write_frame<W: AsyncWrite + Unpin>(w: &mut W, kind: u8, parts: &[&[u8]]) -> std::io::Result<()> {
@@ -101,6 +107,7 @@ pub async fn read_frame<R: AsyncRead + Unpin>(r: &mut R) -> std::io::Result<Fram
             let job = u64::from_be_bytes(buf[1..9].try_into().unwrap());
             Ok(Frame::Data(job, buf.split_off(9)))
         }
+        2 => Ok(Frame::Video(buf.split_off(1))),
         _ => Err(bad("bad frame kind")),
     }
 }
@@ -126,12 +133,14 @@ mod tests {
         let mut buf = Vec::new();
         write_msg(&mut buf, &Message::Ping).await.unwrap();
         write_data(&mut buf, 42, b"hello").await.unwrap();
+        write_video(&mut buf, b"picture").await.unwrap();
         let mut r = &buf[..];
         assert!(matches!(read_frame(&mut r).await.unwrap(), Frame::Msg(Message::Ping)));
         match read_frame(&mut r).await.unwrap() {
             Frame::Data(42, d) => assert_eq!(d, b"hello"),
             _ => panic!("expected data"),
         }
+        assert!(matches!(read_frame(&mut r).await.unwrap(), Frame::Video(d) if d == b"picture"));
         let huge = ((MAX_FRAME + 1) as u32).to_be_bytes();
         assert!(read_frame(&mut &huge[..]).await.is_err());
     }

@@ -45,6 +45,32 @@ async fn wait(rx: &mut UnboundedReceiver<Event>, f: impl Fn(&TransferView) -> bo
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn live_video_arrives_in_order_during_a_transfer() {
+    let (a, mut a_ev, a_dir) = node("va").await;
+    let (b, _b_ev, b_dir) = node("vb").await;
+    pair(&a, &b).await;
+    a.send_video(b.id(), vec![9]).unwrap(); // nobody shows it: dropped, and the connection stays
+    b.request(a.id(), json!({}), WAIT).await.unwrap_err();
+
+    let seen = Arc::new(Mutex::new(Vec::<u8>::new()));
+    let (s, id) = (seen.clone(), a.id().to_string());
+    b.set_video_handler(Arc::new(move |peer: &str, d: Vec<u8>| {
+        assert!(peer == id && d.len() == 50_000);
+        s.lock().unwrap().push(d[0]);
+    }));
+    b.set_auto_accept(a.id(), true);
+    let big = a_dir.join("big.bin");
+    std::fs::write(&big, vec![7u8; 30 << 20]).unwrap();
+    a.send(b.id(), items_from_paths(&[big]).unwrap()).unwrap();
+    for n in 0..100u8 {
+        a.send_video(b.id(), vec![n; 50_000]).unwrap();
+    }
+    wait(&mut a_ev, |v| v.state == TState::Done).await;
+    assert_eq!(*seen.lock().unwrap(), (0..100).collect::<Vec<u8>>());
+    let _ = (std::fs::remove_dir_all(a_dir), std::fs::remove_dir_all(b_dir));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn ext_permissions_and_tickets() {
     let (a, mut a_ev, a_dir) = node("a").await;
     let (b, mut b_ev, b_dir) = node("b").await;

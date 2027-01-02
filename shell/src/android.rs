@@ -92,6 +92,22 @@ pub fn call(v: &Value) -> Result<Value, String> {
     }
 }
 
+/// Live video from a PC, straight to the screen that shows it (`Bunc.onVideo` only queues it).
+pub fn video(peer: &str, d: &[u8]) {
+    let Some((vm, class)) = BRIDGE.get() else { return };
+    let Ok(mut env) = vm.attach_current_thread_permanently() else { return };
+    let class: &JClass = class.as_obj().into();
+    // This thread never returns to Java, so its local references go with this frame.
+    let r = env.with_local_frame(4, |env| -> jni::errors::Result<()> {
+        let (peer, d) = (env.new_string(peer)?, env.byte_array_from_slice(d)?);
+        env.call_static_method(class, "onVideo", "(Ljava/lang/String;[B)V", &[JValue::Object(&peer), JValue::Object(&d)])?;
+        Ok(())
+    });
+    if r.is_err() {
+        let _ = env.exception_clear();
+    }
+}
+
 /// Open an Android `content://` file (picker, share sheet, MediaStore) through Kotlin's
 /// ContentResolver, which also knows its real name, even for cloud files. Works without a screen.
 pub(crate) fn open_content_uri(uri: &str) -> Result<SendItem, String> {

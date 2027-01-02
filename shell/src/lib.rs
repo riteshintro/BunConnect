@@ -3,6 +3,7 @@
 //! on the `tauri` branch), for the GPUI desktop app and the Kotlin Android app. Core events go to the `Host`.
 //!
 //! The feature modules (chat, clip, features, screen, store, wifi, winmedia) came from the Tauri app.
+//! A PC's second screen: second (when it's on), display (the driver's screen), touch, viewer.
 
 #[cfg(target_os = "android")]
 mod android;
@@ -10,9 +11,17 @@ pub mod chat;
 mod clip;
 mod features;
 #[cfg(windows)]
-mod screen;
+pub mod display;
+#[cfg(windows)]
+pub mod screen;
+#[cfg(windows)]
+mod second;
 #[cfg(windows)]
 pub mod store;
+#[cfg(windows)]
+mod touch;
+#[cfg(windows)]
+mod viewer;
 #[cfg(windows)]
 mod wifi;
 #[cfg(windows)]
@@ -29,6 +38,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 pub type R<T> = Result<T, String>;
+
+/// What a device answers to a message it doesn't know.
+pub(crate) const TOO_OLD: &str = "Not supported by this version";
 
 /// What the app around the shell does for it.
 pub trait Host: Send + Sync + 'static {
@@ -70,6 +82,13 @@ pub fn start(data_dir: PathBuf, download_dir: PathBuf, host: Arc<dyn Host>) -> R
     let _ = HOST.set(host);
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let node = Node::new(&data_dir, download_dir, device_name(), Arc::new(on_event)).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "android")]
+    node.set_video_handler(Arc::new(|peer, d| android::video(peer, &d)));
+    #[cfg(windows)]
+    {
+        node.set_video_handler(Arc::new(viewer::on_video));
+        second::init(&data_dir);
+    }
     let n = node.clone();
     runtime()
         .block_on(async move {
@@ -89,10 +108,14 @@ pub fn start(data_dir: PathBuf, download_dir: PathBuf, host: Arc<dyn Host>) -> R
     Ok(())
 }
 
-/// PC, quitting: don't leave the PC on a phone's network (with no internet).
+/// PC, quitting: take a second screen off, and don't leave the PC on a phone's network (with no
+/// internet).
 pub fn shutdown() {
     #[cfg(windows)]
-    let _ = wifi::leave();
+    {
+        second::stop();
+        let _ = wifi::leave();
+    }
 }
 
 /// Run a command (see module docs) on the shell's runtime.
@@ -117,6 +140,12 @@ pub fn data_dir() -> Option<PathBuf> {
 /// runs on its own task, and two can overtake each other). The PC's remote screen uses it.
 pub fn notify(peer: &str, v: Value) -> R<()> {
     CORE.get().ok_or("Not started")?.node.notify(peer, v)
+}
+
+/// Live video to a device that asked for it (screen.rs).
+#[cfg(windows)]
+pub(crate) fn send_video(peer: &str, d: Vec<u8>) -> R<()> {
+    CORE.get().ok_or("Not started")?.node.send_video(peer, d)
 }
 
 // ---------------------------------------------------------------- what features.rs uses
@@ -292,7 +321,10 @@ async fn dispatch(cmd: &str, a: Value) -> R<Value> {
         }
         "peers" => to(node.peers()),
         "forget" => {
-            node.forget(&s("id")?);
+            let id = s("id")?;
+            node.forget(&id);
+            #[cfg(windows)]
+            blocking(move || Ok(second::left(&id))).await?;
             none
         }
         "set_auto_accept" => {
@@ -390,9 +422,34 @@ async fn dispatch(cmd: &str, a: Value) -> R<Value> {
             Err("Only on the PC".into())
         }
         "set_allow" => {
-            node.set_allow(&s("id")?, &s("what")?, arg(&a, "on")?);
+            let (id, what, on) = (s("id")?, s("what")?, arg(&a, "on")?);
+            node.set_allow(&id, &what, on);
+            #[cfg(windows)]
+            if what == "display" && !on {
+                blocking(move || Ok(second::left(&id))).await?;
+            }
             none
         }
+        // PC: can it have a second screen (`missing`: why not), and which device is one now.
+        #[cfg(windows)]
+        "second_screen" => blocking(|| Ok(json!({"missing": second::missing(), "packaged": store::packaged(), "on": second::shown_for()}))).await,
+        #[cfg(windows)]
+        "second_screen_stop" => blocking(|| Ok(second::stop())).await.map(|_| Value::Null),
+        // PC: ask a device to show this PC's extra screen. Clicked here, so it is allowed to.
+        #[cfg(windows)]
+        "second_screen_open" => {
+            let peer = s("peer")?;
+            if let Some(why) = blocking(|| Ok(second::missing())).await? {
+                return Err(why.into());
+            }
+            let r = node.request(&peer, json!({"op": "display_open"}), Duration::from_secs(10)).await;
+            r.map_err(|e| if e == TOO_OLD { "Update Bun Connect on the other device first.".into() } else { e })?;
+            node.set_allow(&peer, "display", true);
+            none
+        }
+        // PC: be that PC's second screen.
+        #[cfg(windows)]
+        "second_screen_view" => viewer::open(s("peer")?, s("name")?).map(|_| Value::Null),
         // Fire-and-forget feature message (remote input).
         "ext_send" => node.notify(&s("peer")?, a["v"].clone()).map(|_| Value::Null),
         "ext_request" => node.request(&s("peer")?, a["v"].clone(), Duration::from_secs(20)).await,

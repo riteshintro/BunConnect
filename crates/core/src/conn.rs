@@ -2,10 +2,10 @@
 //! owns every transfer on the connection.
 //!
 //! Control messages jump ahead of file data in the writer, so cancel/accept/etc. stay instant
-//! during a big transfer. `FileEnd` travels in the data queue so it can't overtake the last chunk.
+//! during a big transfer. Live video goes ahead of file data too. `FileEnd` travels in the data queue so it can't overtake the last chunk.
 
 use crate::node::{Node, TState, TransferView};
-use crate::proto::{read_frame, write_data, write_msg, FileEntry, Frame, Message};
+use crate::proto::{read_frame, write_data, write_msg, write_video, FileEntry, Frame, Message};
 use crate::transfer::{self, Incoming, SendItem};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -30,6 +30,7 @@ pub(crate) fn buffered(tcp: TcpStream) -> BufReader<TcpStream> {
 pub(crate) enum Cmd {
     Send { job: u64, items: Vec<SendItem>, view: TransferView, ticket: Option<String> },
     Msg(Message),
+    Video(Vec<u8>),
     Respond { job: u64, accept: bool },
     Cancel { job: u64 },
 }
@@ -49,6 +50,8 @@ pub(crate) async fn run(
 ) {
     let (mut rd, mut wr) = tokio::io::split(stream);
     let (ctrl_tx, mut ctrl_rx) = mpsc::unbounded_channel::<Message>();
+    // Not bounded here: whoever makes the video waits for the viewer's answers (shell, screen.rs).
+    let (video_tx, mut video_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     // Small bound = at most ~1 MB of file data queued per connection.
     let (data_tx, mut data_rx) = mpsc::channel::<Out>(8);
 
@@ -58,6 +61,7 @@ pub(crate) async fn run(
             let r = tokio::select! {
                 biased;
                 Some(m) = ctrl_rx.recv() => write_msg(&mut wr, &m).await,
+                Some(d) = video_rx.recv() => write_video(&mut wr, &d).await,
                 Some(o) = data_rx.recv() => match o {
                     Out::Data(job, d) => write_data(&mut wr, job, &d).await,
                     Out::Msg(m) => write_msg(&mut wr, &m).await,
@@ -85,6 +89,7 @@ pub(crate) async fn run(
         peer: peer.clone(),
         peer_name,
         ctrl: ctrl_tx,
+        video: video_tx,
         data: data_tx,
         done: done_tx,
         offered: HashMap::new(),
@@ -118,6 +123,7 @@ struct Ctx {
     peer: String,
     peer_name: String,
     ctrl: UnboundedSender<Message>,
+    video: UnboundedSender<Vec<u8>>,
     data: mpsc::Sender<Out>,
     done: UnboundedSender<(u64, Result<(), String>)>,
     /// Incoming offers waiting for the user.
@@ -149,6 +155,7 @@ impl Ctx {
     async fn on_frame(&mut self, f: Frame) {
         match f {
             Frame::Data(job, d) => self.on_data(job, &d).await,
+            Frame::Video(d) => self.node.on_video(&self.peer, d),
             Frame::Msg(m) => match m {
                 Message::FileOffer { job, files, ticket } => self.on_offer(job, files, ticket).await,
                 Message::FileAccept { job, offsets } => self.on_accept(job, offsets),
@@ -201,6 +208,7 @@ impl Ctx {
             }
             Cmd::Cancel { job } => self.cancel_job(job, "Cancelled".into(), true),
             Cmd::Msg(m) => self.send(m),
+            Cmd::Video(d) => drop(self.video.send(d)),
         }
     }
 

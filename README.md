@@ -11,12 +11,14 @@ another PC, chat, print, and more. No internet, no account, no cloud. Free and o
 | Device | Download | Needs |
 |---|---|---|
 | Windows PC | [Bun-Connect-Setup-x64.exe](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Setup-x64.exe) or the [Microsoft Store](https://apps.microsoft.com/detail/9MT9DTJ8X4VL) | Windows 10 or 11, 64-bit |
+| Second screen (optional) | [Bun-Connect-Second-Screen-Setup-x64.exe](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Second-Screen-Setup-x64.exe), the screen driver | Windows 11, or 10 version 1809 and later, 64-bit, with the installer above (not the Store copy) |
 | Android phone | [Bun-Connect-Android.apk](https://github.com/riteshintro/BunConnect/releases/latest/download/Bun-Connect-Android.apk) | Android 11 or newer (ARM phones and tablets, 64- or 32-bit) |
 
 All versions and checksums: [Releases](https://github.com/riteshintro/BunConnect/releases).
 
-**New in 0.2.5:** the Android chat Send button is easier to see while you type. In the Windows top
-notch, select part of a chat message and press Ctrl+C, or use **Copy** for the whole message. Since
+**New in 0.3.0:** a phone, tablet or laptop can be a second screen for your PC (with a small driver, see
+[the website](https://riteshintro.github.io/BunConnect/#second-screen)), and the PC screen on the phone moves
+at up to 60 pictures a second. Since
 0.2.0 both apps are rebuilt natively (Rust + GPUI on Windows, Kotlin on Android), and the PC app needs about 35 MB
 of memory in the tray instead of 130–180 MB. The 0.1.x code (Tauri + React) is on the
 [`tauri` branch](https://github.com/riteshintro/BunConnect/tree/tauri).
@@ -92,9 +94,18 @@ Roadmap and design notes: [PLAN.md](PLAN.md).
 - **Quick actions (PC -> phone)**: flashlight, ring or vibrate mode, and media/ring/alarm volume.
 - **PC files on the phone**: browse the PC's main folders and drives and download files or folders.
 - **Doc scan (phone -> PC)**: photograph pages, optional black-on-white "paper look", sent as one PDF.
-- **PC screen on the phone**: the PC screen live on the phone (30 fps H.264 video: Desktop Duplication and Windows' own encoder on the PC, the phone's own decoder), used like the PC: tap to click, drag to
+- **PC screen on the phone**: the PC screen live on the phone (H.264 video, up to 60 fps: Desktop Duplication and the graphics card's encoder, or Windows' own at 30 fps, on the PC; the phone's own decoder), used like the PC: tap to click, drag to
   drag or draw (with the PC app's own pens, e.g. OneNote's), hold to right-click, pinch to zoom the
   view, two fingers to scroll, a keyboard, and undo / app zoom buttons. Main screen only.
+- **Second screen (phone, tablet or laptop -> PC)**: the device becomes an extra screen of the PC: drag windows
+  onto it and use them there with your fingers (real Windows touch), or with a laptop's own mouse. H.264 video from
+  the PC's graphics card, pushed as it is made, at up to 60 pictures a second; *Sharper* trades speed for detail.
+  The PC needs the screen driver, a download of its own (`driver/`, [Virtual Display
+  Driver](https://github.com/VirtualDrivers/Virtual-Display-Driver), MIT); the Microsoft Store copy can be a screen
+  for another PC but can't have one. Start it from the phone (**Second screen**), from the PC (the same tile on the
+  device's page), or on a laptop with **Be its screen**. The PC asks first ("display": that screen and touch on it,
+  nothing else). One device at a time. The screen goes off when the device leaves, 15 seconds after a lost
+  connection, with **Stop** on the PC, and when Bun Connect closes; the windows move back.
 - **Another PC's screen (PC -> PC)**: on a paired Windows PC's page, **Control** shows that PC's main
   screen in the window (JPEG pictures one after another; the phone's H.264 video isn't used here yet),
   and this PC's mouse (move, click, drag, right and middle button), scroll wheel and keyboard (typing
@@ -140,6 +151,7 @@ Measured on one PC (two instances, debug build): a 200 MB file in ~1.5 s, checks
 desktop/       Windows app: GPUI (Rust) window, tray and notch; msix/ holds the Microsoft Store manifest
 android/       Android app: Kotlin + Jetpack Compose and a background service; Gradle builds shell/ into it
 shell/         What both apps call: commands and events over the core, Windows features (screen, sound, media)
+driver/        The second screen's driver setup: the driver as its makers signed it, a small helper, NSIS script
 crates/core/   Shared Rust core: identity, pairing code, TLS, wire protocol, node (listen/dial/trust), transfers
 scripts/       build-msix.ps1: the Microsoft Store package
 ```
@@ -165,6 +177,9 @@ $env:BUNC_DATA_DIR="$env:TEMP\bunc-b"; Start-Process target\debug\bun-connect.ex
 
 Windows installer: `scripts\build-installer.ps1` (needs NSIS 3) builds
 `target\installer\Bun-Connect-Setup-x64.exe`. It installs per user and updates a 0.1.x install in place.
+Second screen driver setup: `scripts\build-driver.ps1` builds
+`target\installer\Bun-Connect-Second-Screen-Setup-x64.exe` (the app detects the driver; neither the app's installer
+nor the Store package carries it).
 Microsoft Store package: `scripts\build-msix.ps1` (needs the Windows SDK). With `-Test -Install` it
 installs a "Bun Connect (test)" copy beside the Store's (needs Windows Developer Mode).
 

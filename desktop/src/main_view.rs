@@ -23,6 +23,9 @@ use std::time::Duration;
 
 gpui_kit::actions!(bunc, [PasteFiles]);
 
+/// Where the second screen's driver is, and how to install it.
+const SECOND_SCREEN_PAGE: &str = "https://riteshintro.github.io/BunConnect/#second-screen";
+
 type Act = Rc<dyn Fn(&mut MainView, &mut Window, &mut Context<MainView>)>;
 
 /// Tailwind's text sizes come with their line heights; GPUI's keep the window's 1.4.
@@ -547,6 +550,27 @@ impl MainView {
             )
             .when(s.peers.iter().any(|p| p.online), |d| d.child(div().px_1().text_xs().text_color(muted(cx)).child("Drop files on a device to send them.")))
             .children(self.streams_bar(s, cx))
+            .children(self.second_bar(s, cx))
+    }
+
+    /// A device is this PC's second screen.
+    fn second_bar(&self, s: &Store, cx: &Context<Self>) -> Option<Div> {
+        let name = s.peer(s.second.as_ref()?).map_or("A device".to_string(), |p| p.name.clone());
+        let theme = cx.theme();
+        Some(
+            v_flex()
+                .gap_2()
+                .p_3()
+                .rounded_xl()
+                .border_1()
+                .border_color(theme.primary.opacity(0.4))
+                .bg(theme.accent.opacity(0.4))
+                .tw_sm()
+                .child(h_flex().gap_2().child(icon("monitor-smartphone").size_4().flex_none()).child(div().min_w_0().flex_1().child(format!("{name} is this PC's second screen."))))
+                .child(Button::new("stop-second").outline().label("Stop").shad_sm().px_3().self_end().on_click(|_, _, _| {
+                    let _ = shell::call("second_screen_stop", json!({}));
+                })),
+        )
     }
 
     /// A phone playing this PC's sound, or its mic playing here.
@@ -615,6 +639,19 @@ impl MainView {
                 act: Rc::new(move |this, _, cx| this.store.update(cx, |s, cx| s.open_peer(&id2, true, cx))),
             },
         ];
+        // Not in the Store copy: it needs a driver, which the Store doesn't allow (shell's second.rs).
+        let second = (!crate::sys::packaged()).then(|| {
+            let id = p.id.clone();
+            let on = s.second.as_deref() == Some(p.id.as_str());
+            Tile {
+                label: "Second screen",
+                sub: if on { "On now. Click to stop".into() } else { "More room for this PC's windows".into() },
+                icon: "monitor-smartphone",
+                badge: 0,
+                offline: false,
+                act: Rc::new(move |this, _, cx| this.store.update(cx, |s, cx| s.second_screen(&id, cx))),
+            }
+        });
         if !p.phone() {
             if p.platform == "windows" {
                 let (id, name) = (p.id.clone(), p.name.clone());
@@ -625,6 +662,16 @@ impl MainView {
                     badge: 0,
                     offline: false,
                     act: Rc::new(move |this, window, cx| this.open_screen(id.clone(), name.clone(), window, cx)),
+                });
+                tiles.extend(second);
+                let (id, name) = (p.id.clone(), p.name.clone());
+                tiles.push(Tile {
+                    label: "Be its screen",
+                    sub: "This PC as its second screen".into(),
+                    icon: "monitor-down",
+                    badge: 0,
+                    offline: false,
+                    act: Rc::new(move |this, _, cx| this.store.update(cx, |s, cx| s.fire("second_screen_view", json!({"peer": id, "name": name}), cx))),
                 });
             }
             return tiles; // PC and PC
@@ -659,6 +706,9 @@ impl MainView {
             tile("Camera", "Start it on the phone", "camera", Rc::new(|this, _, cx| {
                 this.store.update(cx, |s, cx| s.toast(Toast::info("On the phone, open this PC and tap Camera. It shows here full-window."), cx));
             })),
+        ]);
+        tiles.extend(second);
+        tiles.extend([
             tile("Phone mic", "Choose where it plays", "mic", Rc::new(|this, window, cx| {
                 this.store.update(cx, |s, cx| s.load_outputs(cx));
                 this.open(Dlg::MicOut, window, cx);
@@ -734,8 +784,9 @@ impl MainView {
 
     /// The device's settings: a list of switches, then Remove device.
     fn device_settings(&self, p: &Peer, s: &Store, cx: &Context<Self>) -> Div {
-        const PERMS: [(&str, &str); 4] = [
+        const PERMS: [(&str, &str); 5] = [
             ("control", "Control this PC (mouse, keyboard, media, links, sound, mic, camera, screen)"),
+            ("display", "Be this PC's second screen"),
             ("files", "Browse and download files on this PC"),
             ("print", "Print on this PC's printers"),
             ("clipboard", "Share clipboard (what you copy here goes there)"),
@@ -744,7 +795,7 @@ impl MainView {
         let id = p.id.clone();
         let (s1, i1) = (st.clone(), id.clone());
         let mut rows = vec![ui::switch_row("auto-accept", "Accept files without asking", None, p.auto_accept, move |on, _, cx| s1.update(cx, |s, cx| s.fire("set_auto_accept", json!({"id": i1, "on": *on}), cx)), cx)];
-        rows.extend(PERMS.iter().map(|(what, label)| {
+        rows.extend(PERMS.iter().filter(|(what, _)| *what != "display" || !crate::sys::packaged()).map(|(what, label)| {
             let (st, id, what) = (st.clone(), id.clone(), what.to_string());
             let on = p.allow.contains(&what);
             ui::switch_row(SharedString::from(format!("perm-{what}")), *label, None, on, move |on, _, cx| st.update(cx, |s, cx| s.set_perm(&id, &what, *on, cx)), cx)
@@ -1446,6 +1497,7 @@ impl MainView {
             let text = match what.as_str() {
                 "control" if pc => "control this PC: see and use its screen, mouse, keyboard, media, links, the clipboard and its sound".to_string(),
                 "control" => "control this PC: see and use its screen, mouse, keyboard, media, links, the clipboard, its sound, and using the phone's mic and camera".to_string(),
+                "display" => "be this PC's second screen: it shows an extra screen for this PC's windows, and you can use them there with touch or a mouse. It doesn't see your own screen".into(),
                 "print" => "print on this PC's printers".into(),
                 "clipboard" => "share clipboards with this device. Turn on “Share clipboard” for it on both devices".into(),
                 "files" => "browse and download files on this PC".into(),
@@ -1469,6 +1521,46 @@ impl MainView {
                     })
                 }));
             return Some(ui::modal("ask", format!("Allow {name}?"), Some(format!("It wants to {text}. You can change this later under the device.")), 512., not_now, body, cx));
+        }
+        if let Some(peer) = s.second_asks.first().cloned() {
+            let name = s.peer(&peer).map_or("the other PC".to_string(), |p| p.name.clone());
+            let (s1, s2, name2) = (st.clone(), st.clone(), name.clone());
+            let not_now: ui::Close = Rc::new(move |_, cx| {
+                s1.update(cx, |s, cx| {
+                    s.second_asks.remove(0);
+                    cx.notify();
+                })
+            });
+            let n2 = not_now.clone();
+            let body = footer()
+                .child(Button::new("sa-no").outline().label("Not now").shad_md().px_4().on_click(move |_, w, cx| n2(w, cx)))
+                .child(Button::new("sa-yes").primary().label("Show it").shad_md().px_4().on_click(move |_, _, cx| {
+                    s2.update(cx, |s, cx| {
+                        s.second_asks.remove(0);
+                        s.fire("second_screen_view", json!({"peer": peer, "name": name2}), cx);
+                        cx.notify();
+                    })
+                }));
+            let desc = format!("{name} wants to use this PC's screen for its windows. It fills the screen until you press Esc.");
+            return Some(ui::modal("ask", format!("Second screen for {name}?"), Some(desc), 512., not_now, body, cx));
+        }
+        if s.second_setup {
+            let s1 = st.clone();
+            let close: ui::Close = Rc::new(move |_, cx| {
+                s1.update(cx, |s, cx| {
+                    s.second_setup = false;
+                    cx.notify();
+                })
+            });
+            let (c1, c2) = (close.clone(), close.clone());
+            let body = footer()
+                .child(Button::new("ss-no").outline().label("Not now").shad_md().px_4().on_click(move |_, w, cx| c1(w, cx)))
+                .child(Button::new("ss-get").primary().label("Get the driver").shad_md().px_4().on_click(move |_, w, cx| {
+                    cx.open_url(SECOND_SCREEN_PAGE);
+                    c2(w, cx);
+                }));
+            let desc = "Windows needs a small driver to add a screen to this PC. Download it from our website and install it once; Windows asks for an administrator. Then open Second screen again.";
+            return Some(ui::modal("second-setup", "Set up the second screen", Some(desc.into()), 512., close, body, cx));
         }
         if !s.send_pick.is_empty() {
             let names: Vec<String> = s.send_pick.iter().map(|p| file_name(p)).collect();
